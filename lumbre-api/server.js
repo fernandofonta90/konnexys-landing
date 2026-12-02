@@ -3,7 +3,11 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "5";
+const VERSION = "6";
+const ARRANQUE = new Date();
+// Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
+const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
+function anotar(motivo){ fallos.push({hora: new Date().toISOString(), motivo: String(motivo).slice(0, 260)}); if(fallos.length > 15) fallos.shift(); }
 const PUERTO = process.env.PORT || 3000;
 const CLAVE = process.env.ANTHROPIC_API_KEY || "";
 const MODELO = process.env.LUMBRE_MODELO || "claude-haiku-5-5";
@@ -62,6 +66,18 @@ const servidor = http.createServer(async (req, res) => {
   const fin = (codigo, texto) => { res.writeHead(codigo, Object.assign({"content-type": "text/plain; charset=utf-8"}, cors)); res.end(texto); };
   const ruta = (req.url || "").split("?")[0];
   if(req.method === "GET" && (ruta === "/" || ruta === "/salud")) return fin(200, "Lumbre API en línea · versión " + VERSION + " · modelo " + MODELO);
+  if(req.method === "GET" && ruta === "/diagnostico"){
+    const info = {version: VERSION, modelo: MODELO, clave_configurada: !!CLAVE, arranque: ARRANQUE.toISOString(), activo_segundos: Math.round((Date.now() - ARRANQUE) / 1000), consultas_ok: consultasOk, consultas_fallidas: consultasMal, consultas_hoy: totalDia, ultimos_fallos: fallos};
+    if(/[?&]probar=1/.test(req.url || "") && CLAVE && Date.now() - ultimaPrueba > 60000){   // una llamada mínima real, como máximo una por minuto
+      ultimaPrueba = Date.now();
+      try{
+        const r = await fetch(DESTINO, {method: "POST", headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: JSON.stringify({model: MODELO, max_tokens: 8, messages: [{role: "user", content: "Di hola."}]})});
+        const cuerpoPrueba = await r.text().catch(() => "");
+        info.prueba = {estado: r.status, detalle: r.ok ? "correcto" : cuerpoPrueba.slice(0, 300), limites: {pedidos_restantes: r.headers.get("anthropic-ratelimit-requests-remaining"), tokens_salida_restantes: r.headers.get("anthropic-ratelimit-output-tokens-remaining"), tokens_entrada_restantes: r.headers.get("anthropic-ratelimit-input-tokens-remaining"), reintentar_en: r.headers.get("retry-after")}};
+      }catch(e){ info.prueba = {estado: 0, detalle: "red: " + (e && e.message)}; }
+    }
+    res.writeHead(200, {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}); return res.end(JSON.stringify(info, null, 1));
+  }
   if(ruta !== "/v1/consultar") return fin(404, "No encontrado");
   if(req.method === "OPTIONS"){ res.writeHead(204, cors); return res.end(); }
   if(req.method !== "POST") return fin(405, "Método no permitido");
@@ -85,10 +101,10 @@ const servidor = http.createServer(async (req, res) => {
     let arriba;
     try{
       arriba = await fetch(DESTINO, {method: "POST", signal: control.signal, headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: JSON.stringify(Object.assign({messages: mens}, base))});
-    }catch(e){ motivo = "red: " + (e && e.message); continue; }
+    }catch(e){ motivo = "red: " + (e && e.message); if(!control.signal.aborted) anotar(motivo); continue; }
     if(!arriba.ok || !arriba.body){
       motivo = "estado " + arriba.status + ": " + (await arriba.text().catch(() => "")).slice(0, 300);
-      console.error("Lumbre: Anthropic respondió", motivo);
+      console.error("Lumbre: Anthropic respondió", motivo); anotar(motivo);
       if(arriba.status === 429 || arriba.status >= 500) continue;   // saturación o fallo temporal: reintenta
       break;                                                        // clave, modelo o solicitud inválidos: no sirve reintentar
     }
@@ -101,19 +117,22 @@ const servidor = http.createServer(async (req, res) => {
           let ev; try{ ev = JSON.parse(l.slice(5)); }catch(_){ continue; }
           if(ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string" && ev.delta.text){ texto += ev.delta.text; escribir(ev.delta.text); }
           else if(ev.type === "message_stop") fin_ok = true;
-          else if(ev.type === "error"){ motivo = "evento de error: " + JSON.stringify(ev.error || ev).slice(0, 300); console.error("Lumbre:", motivo); }
+          else if(ev.type === "error"){ motivo = "evento de error: " + JSON.stringify(ev.error || ev).slice(0, 300); console.error("Lumbre:", motivo); anotar(motivo); }
+          else if(ev.type === "message_delta" && ev.delta && ev.delta.stop_reason && ev.delta.stop_reason !== "end_turn"){ anotar("fin con motivo " + ev.delta.stop_reason); }
         }
       }
-    }catch(e){ motivo = "corte de la respuesta: " + (e && e.message); if(!control.signal.aborted) console.error("Lumbre:", motivo); }
+    }catch(e){ motivo = "corte de la respuesta: " + (e && e.message); if(!control.signal.aborted){ console.error("Lumbre:", motivo); anotar(motivo); } }
     if(fin_ok && texto) completo = true;
     else if(!motivo) motivo = texto ? "respuesta interrumpida" : "respuesta vacía";
     if(!completo && texto) console.error("Lumbre: respuesta a medias (" + texto.length + " caracteres), se pide continuar |", motivo);
   }
-  if(res.headersSent){ if(completo) res.write("\u001e"); return res.end(); }   // \u001e = marca de respuesta completa
+  if(res.headersSent){ if(completo){ consultasOk++; res.write("\u001e"); } else { consultasMal++; anotar("entregada incompleta: " + motivo); } return res.end(); }   // \u001e = marca de respuesta completa
   if(control.signal.aborted) return;
-  console.error("Lumbre: consulta sin respuesta |", motivo);
+  consultasMal++; anotar("sin respuesta: " + motivo); console.error("Lumbre: consulta sin respuesta |", motivo);
   return fin(/estado 429/.test(motivo) ? 429 : 502, "No se pudo consultar");
 });
 // Al redesplegar, Render avisa con SIGTERM: se dejan terminar las respuestas en curso antes de salir.
+process.on("uncaughtException", e => { console.error("Lumbre: excepción no controlada |", e && e.stack || e); anotar("excepción: " + (e && e.message)); });
+process.on("unhandledRejection", e => { console.error("Lumbre: promesa rechazada |", e && e.stack || e); anotar("promesa rechazada: " + (e && e.message)); });
 process.on("SIGTERM", () => { console.log("Lumbre API: cerrando tras terminar las respuestas en curso"); servidor.close(() => process.exit(0)); setTimeout(() => process.exit(0), 25000).unref(); });
 servidor.listen(PUERTO, () => console.log("Lumbre API escuchando en", PUERTO, "| modelo:", MODELO, "| orígenes:", ORIGENES.join(", ")));
