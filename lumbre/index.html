@@ -657,8 +657,15 @@ async function consultar(mensajes, alTexto, cache, tier){
   }
   const api = await apiPromesa; if(!api) throw {code:"sin_claude"};
   const lista = typeof mensajes==="string" ? [{role:"user", content:mensajes}] : mensajes;
-  let r; try{ r = await fetch(api+"/v1/consultar", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({mensajes:lista, rapido:tier==="quick"})}); }catch(_){ throw {code:"sin_red"}; }
-  if(r.status===429) throw {code:"rate_limited"}; if(!r.ok || !r.body) throw {code:"fallo"};
+  const pedir = () => fetch(api+"/v1/consultar", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({mensajes:lista, rapido:tier==="quick"})});
+  let r = null;
+  for(let intento = 1; intento <= 2; intento++){          // un reintento si la red o el servicio fallan de forma pasajera
+    try{ r = await pedir(); }catch(_){ r = null; }
+    if(r && (r.ok || (r.status < 500 && r.status !== 0))) break;
+    if(intento === 1) await new Promise(ok => setTimeout(ok, 1500));
+  }
+  if(!r) throw {code:"sin_red"};
+  if(r.status===429) throw {code:"rate_limited"}; if(!r.ok || !r.body) throw {code:"fallo", estado:r.status};
   const lector = r.body.getReader(), dec = new TextDecoder(); let t = "";
   for(;;){ const paso = await lector.read(); if(paso.done) break; t += dec.decode(paso.value, {stream:true}); alTexto(t); }
   ultimoCortado = false; if(!t.trim()) throw {code:"fallo"};
@@ -669,7 +676,8 @@ function mensajeError(e){
   if(c==="rate_limited") return "Hay muchas consultas seguidas. Espera unos minutos y vuelve a intentarlo.";
   if(!EN_CLAUDE && c==="sin_claude") return "El consejero, las reflexiones y las guías todavía no están activos en esta versión. La Biblia, los planes y tu diario sí funcionan.";
   if(c==="sin_claude" || c==="not_granted") return "Esta función necesita permiso para consultar a Claude. Abre Lumbre desde Claude con tu sesión iniciada y acepta el permiso.";
-  return "No se pudo obtener la respuesta. Revisa tu conexión y vuelve a intentarlo.";
+  if(c==="sin_red") return "No se pudo conectar con el servicio. Revisa tu conexión y vuelve a intentarlo.";
+  return "No se pudo obtener la respuesta. Vuelve a intentarlo en un momento."+(e && e.estado ? " (código "+e.estado+")" : "");
 }
 
 /* ---------- hoja ---------- */

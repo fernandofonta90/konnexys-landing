@@ -68,27 +68,42 @@ const servidor = http.createServer(async (req, res) => {
   if(!CLAVE) return fin(503, "Servicio sin configurar");
   const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
   let cuerpo; try{ cuerpo = await leerJson(req, 200000); }catch(_){ return fin(400, "Solicitud no válida"); }
-  const mensajes = validar(cuerpo); if(!mensajes) return fin(400, "Solicitud no válida");
+  const mensajes = validar(cuerpo); if(!mensajes){ console.error("Lumbre: solicitud no válida |", Array.isArray(cuerpo && cuerpo.mensajes) ? cuerpo.mensajes.map(m => (m && m.role) + ":" + (m && typeof m.content === "string" ? m.content.length : "?")).join(",") : "sin mensajes"); return fin(400, "Solicitud no válida"); }
   if(!permitir(ip)) return fin(429, "Demasiadas consultas");
 
-  const control = new AbortController(); res.on("close", () => control.abort());
-  let arriba;
-  try{
-    arriba = await fetch(DESTINO, {method: "POST", signal: control.signal,
-      headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"},
-      body: JSON.stringify({model: cuerpo.rapido ? MODELO_RAPIDO : MODELO, max_tokens: MAX_TOKENS, system: SISTEMA, messages: mensajes, stream: true})});
-  }catch(e){ return fin(502, "No se pudo consultar"); }
-  if(!arriba.ok || !arriba.body){ console.error("Anthropic respondió", arriba.status, (await arriba.text().catch(() => "")).slice(0, 300)); return fin(arriba.status === 429 ? 429 : 502, "No se pudo consultar"); }
-
-  res.writeHead(200, Object.assign({"content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no"}, cors));
-  const dec = new TextDecoder(); let resto = "";
-  try{
-    for await (const trozo of arriba.body){
-      resto += dec.decode(trozo, {stream: true}); const lineas = resto.split("\n"); resto = lineas.pop();
-      for(const l of lineas){ if(!l.startsWith("data:")) continue;
-        try{ const ev = JSON.parse(l.slice(5)); if(ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string") res.write(ev.delta.text); }catch(_){} }
+  const control = new AbortController(); res.on("close", () => { if(!res.writableEnded) control.abort(); });
+  const pedido = JSON.stringify({model: cuerpo.rapido ? MODELO_RAPIDO : MODELO, max_tokens: MAX_TOKENS, system: SISTEMA, messages: mensajes, stream: true});
+  let enviado = false, motivo = "";
+  // Hasta dos intentos: si Anthropic falla o corta antes de escribir la primera palabra, se reintenta una vez.
+  for(let intento = 1; intento <= 2 && !enviado; intento++){
+    if(intento > 1) await new Promise(r => setTimeout(r, 900));
+    let arriba;
+    try{
+      arriba = await fetch(DESTINO, {method: "POST", signal: control.signal, headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: pedido});
+    }catch(e){ motivo = "red: " + (e && e.message); if(control.signal.aborted) return; continue; }
+    if(!arriba.ok || !arriba.body){
+      motivo = "estado " + arriba.status + ": " + (await arriba.text().catch(() => "")).slice(0, 300);
+      console.error("Lumbre: Anthropic respondió", motivo);
+      if(arriba.status === 429 || arriba.status >= 500) continue;   // saturación o fallo temporal: reintenta
+      break;                                                        // clave, modelo o solicitud inválidos: no sirve reintentar
     }
-  }catch(_){}
-  res.end();
+    const dec = new TextDecoder(); let resto = "";
+    try{
+      for await (const trozo of arriba.body){
+        resto += dec.decode(trozo, {stream: true}); const lineas = resto.split("\n"); resto = lineas.pop();
+        for(const l of lineas){ if(!l.startsWith("data:")) continue;
+          let ev; try{ ev = JSON.parse(l.slice(5)); }catch(_){ continue; }
+          if(ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string" && ev.delta.text){
+            if(!enviado){ enviado = true; res.writeHead(200, Object.assign({"content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no"}, cors)); }
+            res.write(ev.delta.text);
+          } else if(ev.type === "error"){ motivo = "evento de error: " + JSON.stringify(ev.error || ev).slice(0, 300); console.error("Lumbre:", motivo); }
+        }
+      }
+    }catch(e){ motivo = "corte de la respuesta: " + (e && e.message); if(!control.signal.aborted) console.error("Lumbre:", motivo); }
+    if(!enviado && !motivo) motivo = "respuesta vacía";
+  }
+  if(enviado) return res.end();
+  console.error("Lumbre: consulta sin respuesta |", motivo);
+  return fin(/estado 429/.test(motivo) ? 429 : 502, "No se pudo consultar");
 });
 servidor.listen(PUERTO, () => console.log("Lumbre API escuchando en", PUERTO, "| modelo:", MODELO, "| orígenes:", ORIGENES.join(", ")));
