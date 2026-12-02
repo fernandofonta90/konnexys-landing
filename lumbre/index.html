@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Lumbre: versículo del día, Biblia Reina-Valera 1909, planes de lectura, diario de oración y un consejero que te guía a la Palabra.">
 <meta name="theme-color" content="#132768">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>if(!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
+<link rel="manifest" href="/lumbre/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/lumbre/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/lumbre/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -237,6 +238,27 @@ nav.pie a[aria-current="page"] svg{background:var(--primario);color:var(--sobre-
 @container (min-width:273px) and (max-width:299px){
   .versiculo blockquote{font-size:1.38rem}
 }
+/* pantallas táctiles casi cuadradas (iPhone Duo cerrado o abierto, tabletas): el menú va a la derecha */
+.riel-derecha .app{display:grid;max-width:none;grid-template-columns:minmax(0,1fr) 70px;grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"barra nav" "paletas nav" "main nav"}
+.riel-derecha header.barra{grid-area:barra}
+.riel-derecha .paletas{grid-area:paletas}
+.riel-derecha main{grid-area:main}
+.riel-derecha nav.pie{grid-area:nav;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:10px 4px;border-right:0;border-left:1px solid var(--linea)}
+.riel-derecha nav.pie a{font-size:.64rem}
+.riel-derecha nav.pie a svg{padding:7px 11px 5px}
+@media (max-width:719px){
+  .riel-derecha header.barra{padding-inline:16px}
+  .riel-derecha main{padding-inline:16px}
+  .riel-derecha .paletas.abierta{padding-inline:16px}
+  .riel-derecha .tarjeta{padding:15px}
+  .riel-derecha .versiculo button{padding:7px 11px;font-size:.84rem}
+}
+@media (min-width:720px){
+  .riel-derecha .app{max-width:1120px;grid-template-columns:minmax(0,1fr) 96px}
+  .riel-derecha nav.pie{gap:16px;padding:12px 6px}
+  .riel-derecha nav.pie a{font-size:.72rem}
+  .riel-derecha nav.pie a svg{padding:7px 12px 5px}
+}
 @media (hover:hover){
   .btn:hover,.lamina:hover{filter:brightness(1.1)}
   .btn.sec:hover{filter:none;background:var(--acento-suave)}
@@ -311,6 +333,10 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 .hoja{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .bienvenida .dentro{padding-top:calc(30px + env(safe-area-inset-top));padding-bottom:calc(26px + env(safe-area-inset-bottom))}
 @media (min-width:720px){ header.barra{padding-top:calc(16px + env(safe-area-inset-top))} nav.pie{padding-bottom:12px;padding-top:calc(12px + env(safe-area-inset-top))} }
+.riel-derecha nav.pie{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.riel-derecha .vista{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+.riel-derecha #v-chat{padding-bottom:0}
+.riel-derecha .redactar{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 @media (min-width:720px) and (max-height:640px){ header.barra{padding-top:calc(8px + env(safe-area-inset-top))} }
 </style>
 </head>
@@ -464,6 +490,10 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 
 <script>
 "use strict";
+// iPhone Duo (cerrado o abierto) y tabletas: pantalla táctil casi cuadrada, donde el menú va a la derecha
+function ajustarRiel(){ const a = Math.min(screen.width, screen.height), b = Math.max(screen.width, screen.height) || 1;
+  document.documentElement.classList.toggle("riel-derecha", matchMedia("(pointer:coarse)").matches && a/b >= .625); }
+ajustarRiel(); addEventListener("resize", ajustarRiel);
 const QUIETO = matchMedia("(prefers-reduced-motion:reduce)").matches;
 function pop(n){ if(!n || QUIETO) return; n.classList.remove("pop"); void n.offsetWidth; n.classList.add("pop"); setTimeout(() => n.classList.remove("pop"), 600); }
 const VERSICULOS = [
