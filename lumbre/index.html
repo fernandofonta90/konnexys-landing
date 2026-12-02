@@ -48,7 +48,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{height:100%;margin:0}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{background:var(--fondo);color:var(--tinta);font-family:var(--f-texto);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -245,7 +245,7 @@ nav.pie a[aria-current="page"] svg{background:var(--primario);color:var(--sobre-
 .riel-derecha header.barra{grid-area:barra}
 .riel-derecha .paletas{grid-area:paletas}
 .riel-derecha main{grid-area:main}
-.riel-derecha nav.pie{grid-area:nav;align-self:center;justify-self:center;display:flex;flex-direction:column;align-items:center;gap:4px;width:48px;padding:5px 0;border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:24px;background:color-mix(in srgb,var(--tinta) 9%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.riel-derecha nav.pie{position:fixed;z-index:5;right:11px;top:max(12px,calc(50% - 130px));display:flex;flex-direction:column;align-items:center;gap:4px;width:48px;padding:5px 0;border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:24px;background:color-mix(in srgb,var(--tinta) 9%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .riel-derecha nav.pie a{width:38px;height:46px;display:grid;place-items:center;gap:0;border-radius:19px;font-size:0;color:var(--tinta)}
 .riel-derecha nav.pie a svg{width:24px;height:24px;padding:0;border-radius:0}
 .riel-derecha nav.pie a[aria-current="page"]{background:color-mix(in srgb,var(--tinta) 17%,transparent);color:var(--tinta)}
@@ -259,7 +259,7 @@ nav.pie a[aria-current="page"] svg{background:var(--primario);color:var(--sobre-
 }
 @media (min-width:720px){
   .riel-derecha .app{max-width:1120px;grid-template-columns:minmax(0,1fr) 84px}
-  .riel-derecha nav.pie{width:52px;gap:6px}
+  .riel-derecha nav.pie{width:52px;gap:6px;right:16px;top:max(12px,calc(50% - 150px))}
   .riel-derecha nav.pie a{width:42px;height:50px}
 }
 @media (hover:hover){
@@ -338,7 +338,8 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 @media (min-width:720px){ header.barra{padding-top:calc(16px + env(safe-area-inset-top))} nav.pie{padding-bottom:12px;padding-top:calc(12px + env(safe-area-inset-top))} }
 /* iPhone Duo: la cápsula del menú vive dentro de la franja lateral del sistema, debajo de la isla, la hora y el wifi */
 .riel-derecha .app{padding-right:0;grid-template-columns:minmax(0,1fr) max(70px,env(safe-area-inset-right))}
-.riel-derecha nav.pie{margin-top:min(244px,calc(env(safe-area-inset-right) * 3))}
+.riel-derecha nav.pie{right:calc((max(70px,env(safe-area-inset-right)) - 48px) / 2);top:max(calc(50% - 130px),calc(env(safe-area-inset-top) + min(244px,env(safe-area-inset-right) * 3) + 14px))}
+@media (min-width:720px){ .riel-derecha nav.pie{right:calc((max(84px,env(safe-area-inset-right)) - 52px) / 2);top:max(calc(50% - 150px),calc(env(safe-area-inset-top) + min(244px,env(safe-area-inset-right) * 3) + 14px))} }
 @media (min-width:720px){ .riel-derecha .app{grid-template-columns:minmax(0,1fr) max(84px,env(safe-area-inset-right))} }
 .riel-derecha .vista{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .riel-derecha #v-chat{padding-bottom:0}
@@ -500,6 +501,22 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 function ajustarRiel(){ const a = Math.min(screen.width, screen.height), b = Math.max(screen.width, screen.height) || 1;
   document.documentElement.classList.toggle("riel-derecha", matchMedia("(pointer:coarse)").matches && a/b >= .625); }
 ajustarRiel(); addEventListener("resize", ajustarRiel);
+// Desplaza solo el contenedor interno, nunca la página entera (en iOS eso movía también el menú y el encabezado)
+function desplazarA(e, modo){
+  let c = e.parentElement;
+  while(c && c!==document.body && !(c.scrollHeight > c.clientHeight+1 && /(auto|scroll)/.test(getComputedStyle(c).overflowY))) c = c.parentElement;
+  if(!c || c===document.body) return;
+  const a = e.getBoundingClientRect(), b = c.getBoundingClientRect();
+  if(modo==="center") c.scrollTop += a.top - b.top - (b.height - a.height)/2;
+  else if(modo==="nearest"){ if(a.top < b.top) c.scrollTop += a.top - b.top; else if(a.bottom > b.bottom) c.scrollTop += a.bottom - b.bottom; }
+  else c.scrollTop += a.top - b.top;
+}
+// Si la página completa llega a correrse (teclado de iOS, enfoque de un campo), vuelve a su lugar
+function reencuadrar(){ const f = document.activeElement; if(f && /^(TEXTAREA|INPUT|SELECT)$/.test(f.tagName)) return;
+  if(window.scrollY || window.scrollX) window.scrollTo(0, 0); if(document.documentElement.scrollTop) document.documentElement.scrollTop = 0; if(document.body.scrollTop) document.body.scrollTop = 0; }
+addEventListener("scroll", reencuadrar, {passive:true});
+document.addEventListener("focusout", () => setTimeout(reencuadrar, 80));
+if(window.visualViewport) visualViewport.addEventListener("resize", () => setTimeout(reencuadrar, 80));
 const QUIETO = matchMedia("(prefers-reduced-motion:reduce)").matches;
 function pop(n){ if(!n || QUIETO) return; n.classList.remove("pop"); void n.offsetWidth; n.classList.add("pop"); setTimeout(() => n.classList.remove("pop"), 600); }
 const VERSICULOS = [
@@ -729,7 +746,7 @@ function abrirPasajeIA(li, cap, v1, v2, completo){
         const n = +m[1], s = el("span",{class:"verso"+(!soloVersos && v1 && n>=v1 && n<=fin ? " marca" : "")},[el("sup",{text:m[1]}), document.createTextNode(m[2])]);
         if(!marca && s.classList.contains("marca")) marca = s; dest.appendChild(s); });
       if(final){ dest.appendChild(el("span",{class:"nota-pasaje",text:(ultimoCortado ? "El capítulo es largo y se cortó aquí. " : "")+"Texto de la Reina-Valera 1909 reproducido por Claude; puede tener pequeñas diferencias con la edición impresa."}));
-        if(marca) marca.scrollIntoView({block:"center"}); }
+        if(marca) desplazarA(marca, "center"); }
     }});
 }
 
@@ -753,7 +770,7 @@ async function abrirPasaje(li, cap, v1, v2){
     render: dest => { dest.replaceChildren(); let marca = null;
       versos.forEach((t,i) => { if(!t) return; const n = i+1, s = el("span",{class:"verso"+(v1 && n>=v1 && n<=fin ? " marca" : "")},[el("sup",{text:String(n)}), document.createTextNode(t)]); if(!marca && v1 && n===v1) marca = s; dest.appendChild(s); });
       dest.appendChild(el("span",{class:"nota-pasaje",text:"Reina-Valera 1909, dominio público."}));
-      if(marca) marca.scrollIntoView({block:"center"}); else dest.parentElement.scrollTop = 0; }
+      if(marca) desplazarA(marca, "center"); else dest.parentElement.scrollTop = 0; }
   });
 }
 async function textoDe(ref){ const re = new RegExp(RE_REF.source), m = re.exec(ref); if(!m) return null;
@@ -871,7 +888,7 @@ async function enviarChat(texto){
   let hist = estado.chat.slice(-12); while(hist.length && hist[0].role!=="user") hist.shift();
   const mensajes = hist.map((x,i) => ({role:x.role, content:(i===0 ? INSTR_CHAT+"\n\n"+contextoPersona(true)+"\n\nMensaje de la persona:\n" : "")+x.content}));
   try{
-    const t = await consultar(mensajes, x => { burbuja.classList.remove("pensando"); enlazar(burbuja, separar(x).texto); if(!anclado && x){ anclado = true; burbuja.scrollIntoView({block:"start"}); } });
+    const t = await consultar(mensajes, x => { burbuja.classList.remove("pensando"); enlazar(burbuja, separar(x).texto); if(!anclado && x){ anclado = true; desplazarA(burbuja, "start"); } });
     estado.chat.push({role:"assistant",content:t}); estado.chat = estado.chat.slice(-40); precargar(t);
     while(estado.chat.length && estado.chat[0].role!=="user") estado.chat.shift();
     guardar();
@@ -948,7 +965,7 @@ $("oracion-guiada").addEventListener("click", () => {
       [el("span",{text:hst[0]}), el("span",{class:"meta suave",text:hst[1]})])])));
     $("historias-bloque").hidden = false;
   }
-  COLECCIONES.forEach((col,k) => { const b = el("button",{class:"lamina g"+(k+1),type:"button","aria-pressed":"false"},[el("span",{text:col.titulo})]); b.addEventListener("click", () => { elegir(col,b); $("historias-bloque").scrollIntoView({block:"nearest"}); }); g.appendChild(b); });
+  COLECCIONES.forEach((col,k) => { const b = el("button",{class:"lamina g"+(k+1),type:"button","aria-pressed":"false"},[el("span",{text:col.titulo})]); b.addEventListener("click", () => { elegir(col,b); desplazarA($("historias-bloque"), "nearest"); }); g.appendChild(b); });
 })();
 
 /* ---------- app de escritorio ---------- */
