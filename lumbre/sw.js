@@ -1,5 +1,5 @@
 // Lumbre · service worker: la app y la Biblia quedan disponibles sin conexión.
-const CACHE = 'lumbre-0ef9427275';
+const CACHE = 'lumbre-87305b74b5';
 const BASE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('lumbre-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

@@ -3,6 +3,7 @@
 "use strict";
 const http = require("http");
 
+const VERSION = "5";
 const PUERTO = process.env.PORT || 3000;
 const CLAVE = process.env.ANTHROPIC_API_KEY || "";
 const MODELO = process.env.LUMBRE_MODELO || "claude-haiku-5-5";
@@ -60,7 +61,7 @@ const servidor = http.createServer(async (req, res) => {
   const origen = req.headers.origin || "", cors = cabecerasCors(origen);
   const fin = (codigo, texto) => { res.writeHead(codigo, Object.assign({"content-type": "text/plain; charset=utf-8"}, cors)); res.end(texto); };
   const ruta = (req.url || "").split("?")[0];
-  if(req.method === "GET" && (ruta === "/" || ruta === "/salud")) return fin(200, "Lumbre API en línea");
+  if(req.method === "GET" && (ruta === "/" || ruta === "/salud")) return fin(200, "Lumbre API en línea · versión " + VERSION + " · modelo " + MODELO);
   if(ruta !== "/v1/consultar") return fin(404, "No encontrado");
   if(req.method === "OPTIONS"){ res.writeHead(204, cors); return res.end(); }
   if(req.method !== "POST") return fin(405, "Método no permitido");
