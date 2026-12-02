@@ -3,7 +3,7 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "6";
+const VERSION = "7";
 const ARRANQUE = new Date();
 // Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
 const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
@@ -76,6 +76,22 @@ const servidor = http.createServer(async (req, res) => {
         info.prueba = {estado: r.status, detalle: r.ok ? "correcto" : cuerpoPrueba.slice(0, 300), limites: {pedidos_restantes: r.headers.get("anthropic-ratelimit-requests-remaining"), tokens_salida_restantes: r.headers.get("anthropic-ratelimit-output-tokens-remaining"), tokens_entrada_restantes: r.headers.get("anthropic-ratelimit-input-tokens-remaining"), reintentar_en: r.headers.get("retry-after")}};
       }catch(e){ info.prueba = {estado: 0, detalle: "red: " + (e && e.message)}; }
     }
+    if(/[?&]probar=2/.test(req.url || "") && CLAVE && Date.now() - ultimaPrueba > 60000){   // prueba de una respuesta larga en streaming, igual que una consulta real
+      ultimaPrueba = Date.now(); const t0 = Date.now(), p = {estado: 0, ms_primera_palabra: null, ms_total: null, caracteres: 0, trozos: 0, termino_bien: false, motivo_fin: null, error: null};
+      try{
+        const r = await fetch(DESTINO, {method: "POST", headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: JSON.stringify({model: MODELO, max_tokens: 500, system: SISTEMA, stream: true, messages: [{role: "user", content: "Escribe una guía de estudio bíblico de unas 220 palabras sobre la ansiedad, con tres versículos."}]})});
+        p.estado = r.status;
+        if(!r.ok) p.error = (await r.text().catch(() => "")).slice(0, 300);
+        else { const dec = new TextDecoder(); let resto = "";
+          for await (const trozo of r.body){ p.trozos++; resto += dec.decode(trozo, {stream: true}); const lineas = resto.split("\n"); resto = lineas.pop();
+            for(const l of lineas){ if(!l.startsWith("data:")) continue; let ev; try{ ev = JSON.parse(l.slice(5)); }catch(_){ continue; }
+              if(ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string"){ if(p.ms_primera_palabra === null) p.ms_primera_palabra = Date.now() - t0; p.caracteres += ev.delta.text.length; }
+              else if(ev.type === "message_delta" && ev.delta) p.motivo_fin = ev.delta.stop_reason || p.motivo_fin;
+              else if(ev.type === "message_stop") p.termino_bien = true;
+              else if(ev.type === "error") p.error = JSON.stringify(ev.error || ev).slice(0, 300); } } }
+      }catch(e){ p.error = "corte: " + (e && e.message) + (e && e.cause ? " | " + (e.cause.code || e.cause.message) : ""); }
+      p.ms_total = Date.now() - t0; info.prueba_larga = p;
+    }
     res.writeHead(200, {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}); return res.end(JSON.stringify(info, null, 1));
   }
   if(ruta !== "/v1/consultar") return fin(404, "No encontrado");
@@ -121,7 +137,7 @@ const servidor = http.createServer(async (req, res) => {
           else if(ev.type === "message_delta" && ev.delta && ev.delta.stop_reason && ev.delta.stop_reason !== "end_turn"){ anotar("fin con motivo " + ev.delta.stop_reason); }
         }
       }
-    }catch(e){ motivo = "corte de la respuesta: " + (e && e.message); if(!control.signal.aborted){ console.error("Lumbre:", motivo); anotar(motivo); } }
+    }catch(e){ motivo = "corte de la respuesta: " + (e && e.message) + (e && e.cause ? " | " + (e.cause.code || e.cause.message) : ""); if(!control.signal.aborted){ console.error("Lumbre:", motivo); anotar(motivo); } }
     if(fin_ok && texto) completo = true;
     else if(!motivo) motivo = texto ? "respuesta interrumpida" : "respuesta vacía";
     if(!completo && texto) console.error("Lumbre: respuesta a medias (" + texto.length + " caracteres), se pide continuar |", motivo);
