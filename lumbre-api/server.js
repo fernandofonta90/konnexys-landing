@@ -3,7 +3,7 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "7";
+const VERSION = "8";
 const ARRANQUE = new Date();
 // Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
 const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
@@ -17,7 +17,17 @@ const DESTINO = process.env.LUMBRE_DESTINO || "https://api.anthropic.com/v1/mess
 const TOPE_DIARIO = +(process.env.LUMBRE_TOPE_DIARIO || 1500);   // consultas totales por día
 const TOPE_IP_10MIN = +(process.env.LUMBRE_TOPE_IP_10MIN || 20); // por persona cada 10 minutos
 const TOPE_IP_DIA = +(process.env.LUMBRE_TOPE_IP_DIA || 120);    // por persona por día
-const MAX_MENSAJES = 24, MAX_CARACTERES = 30000, MAX_TOKENS = 900;
+const MAX_MENSAJES = 24, MAX_CARACTERES = 30000;
+// Claude Haiku 5.5 "piensa" antes de escribir, y ese pensamiento cuenta dentro de max_tokens: con un tope bajo la
+// respuesta salía cortada o vacía. Para respuestas cortas de conversación se apaga el pensamiento; si el modelo
+// configurado no lo permite (responde 400), se vuelve a pedir con pensamiento y un tope amplio.
+let pensamientoApagado = process.env.LUMBRE_PENSAR !== "1";
+function pedidoPara(mens, rapido){
+  const p = {model: rapido ? MODELO_RAPIDO : MODELO, system: SISTEMA, messages: mens, stream: true, max_tokens: pensamientoApagado ? 1500 : 8000};
+  if(pensamientoApagado) p.thinking = {type: "disabled"};
+  return JSON.stringify(p);
+}
+const CONTINUA = "Tu mensaje anterior se cortó a la mitad. Continúa exactamente desde donde quedó: no repitas nada de lo ya escrito, no saludes y no comentes el corte. Empieza por las letras o la palabra que faltaban.";
 
 const SISTEMA = "Formas parte de Lumbre, una app cristiana de lectura bíblica, reflexión, oración y consejería. " +
   "Sigue las instrucciones de formato y de trato que vienen en la conversación, siempre dentro de ese propósito: la Biblia, la vida de fe, la familia, el matrimonio y las relaciones. " +
@@ -67,7 +77,7 @@ const servidor = http.createServer(async (req, res) => {
   const ruta = (req.url || "").split("?")[0];
   if(req.method === "GET" && (ruta === "/" || ruta === "/salud")) return fin(200, "Lumbre API en línea · versión " + VERSION + " · modelo " + MODELO);
   if(req.method === "GET" && ruta === "/diagnostico"){
-    const info = {version: VERSION, modelo: MODELO, clave_configurada: !!CLAVE, arranque: ARRANQUE.toISOString(), activo_segundos: Math.round((Date.now() - ARRANQUE) / 1000), consultas_ok: consultasOk, consultas_fallidas: consultasMal, consultas_hoy: totalDia, ultimos_fallos: fallos};
+    const info = {version: VERSION, modelo: MODELO, pensamiento_apagado: pensamientoApagado, clave_configurada: !!CLAVE, arranque: ARRANQUE.toISOString(), activo_segundos: Math.round((Date.now() - ARRANQUE) / 1000), consultas_ok: consultasOk, consultas_fallidas: consultasMal, consultas_hoy: totalDia, ultimos_fallos: fallos};
     if(/[?&]probar=1/.test(req.url || "") && CLAVE && Date.now() - ultimaPrueba > 60000){   // una llamada mínima real, como máximo una por minuto
       ultimaPrueba = Date.now();
       try{
@@ -79,7 +89,7 @@ const servidor = http.createServer(async (req, res) => {
     if(/[?&]probar=2/.test(req.url || "") && CLAVE && Date.now() - ultimaPrueba > 60000){   // prueba de una respuesta larga en streaming, igual que una consulta real
       ultimaPrueba = Date.now(); const t0 = Date.now(), p = {estado: 0, ms_primera_palabra: null, ms_total: null, caracteres: 0, trozos: 0, termino_bien: false, motivo_fin: null, error: null};
       try{
-        const r = await fetch(DESTINO, {method: "POST", headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: JSON.stringify({model: MODELO, max_tokens: 500, system: SISTEMA, stream: true, messages: [{role: "user", content: "Escribe una guía de estudio bíblico de unas 220 palabras sobre la ansiedad, con tres versículos."}]})});
+        const r = await fetch(DESTINO, {method: "POST", headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: pedidoPara([{role: "user", content: "Escribe una guía de estudio bíblico de unas 220 palabras sobre la ansiedad, con tres versículos."}], false)});
         p.estado = r.status;
         if(!r.ok) p.error = (await r.text().catch(() => "")).slice(0, 300);
         else { const dec = new TextDecoder(); let resto = "";
@@ -105,26 +115,25 @@ const servidor = http.createServer(async (req, res) => {
   if(!permitir(ip)) return fin(429, "Demasiadas consultas");
 
   const control = new AbortController(); res.on("close", () => { if(!res.writableEnded) control.abort(); });
-  const base = {model: cuerpo.rapido ? MODELO_RAPIDO : MODELO, max_tokens: MAX_TOKENS, system: SISTEMA, stream: true};
   let texto = "", completo = false, motivo = "", intentos = 0;
   const escribir = t => { if(!res.headersSent) res.writeHead(200, Object.assign({"content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", "x-lumbre": "2", "Access-Control-Expose-Headers": "x-lumbre"}, cors)); res.write(t); };
   // Hasta tres llamadas. Si Anthropic falla antes de escribir, se reintenta; si corta a media respuesta,
   // se le pide continuar desde lo ya escrito, para que la persona nunca reciba un mensaje a medias.
-  while(!completo && intentos < 3 && !control.signal.aborted){
+  while(!completo && intentos < 4 && !control.signal.aborted){
     if(intentos++ > 0) await new Promise(r => setTimeout(r, 700));
     const previo = texto.replace(/\s+$/, "");
-    const mens = previo ? mensajes.concat([{role: "assistant", content: previo}]) : mensajes;
+    const mens = previo ? mensajes.concat([{role: "assistant", content: previo}, {role: "user", content: CONTINUA}]) : mensajes;
     let arriba;
     try{
-      arriba = await fetch(DESTINO, {method: "POST", signal: control.signal, headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: JSON.stringify(Object.assign({messages: mens}, base))});
+      arriba = await fetch(DESTINO, {method: "POST", signal: control.signal, headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: pedidoPara(mens, cuerpo.rapido)});
     }catch(e){ motivo = "red: " + (e && e.message); if(!control.signal.aborted) anotar(motivo); continue; }
     if(!arriba.ok || !arriba.body){
       motivo = "estado " + arriba.status + ": " + (await arriba.text().catch(() => "")).slice(0, 300);
       console.error("Lumbre: Anthropic respondió", motivo); anotar(motivo);
+      if(arriba.status === 400 && pensamientoApagado && /thinking/i.test(motivo)){ pensamientoApagado = false; anotar("este modelo no permite apagar el pensamiento; se usa con tope amplio"); continue; }
       if(arriba.status === 429 || arriba.status >= 500) continue;   // saturación o fallo temporal: reintenta
       break;                                                        // clave, modelo o solicitud inválidos: no sirve reintentar
     }
-    if(previo && previo.length < texto.length){ /* los espacios finales recortados los repone la continuación */ texto = previo; }
     const dec = new TextDecoder(); let resto = "", fin_ok = false;
     try{
       for await (const trozo of arriba.body){
