@@ -1,0 +1,9 @@
+{
+  "name": "lumbre-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Puente entre la app web de Lumbre y la API de Anthropic",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
