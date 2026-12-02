@@ -72,38 +72,47 @@ const servidor = http.createServer(async (req, res) => {
   if(!permitir(ip)) return fin(429, "Demasiadas consultas");
 
   const control = new AbortController(); res.on("close", () => { if(!res.writableEnded) control.abort(); });
-  const pedido = JSON.stringify({model: cuerpo.rapido ? MODELO_RAPIDO : MODELO, max_tokens: MAX_TOKENS, system: SISTEMA, messages: mensajes, stream: true});
-  let enviado = false, motivo = "";
-  // Hasta dos intentos: si Anthropic falla o corta antes de escribir la primera palabra, se reintenta una vez.
-  for(let intento = 1; intento <= 2 && !enviado; intento++){
-    if(intento > 1) await new Promise(r => setTimeout(r, 900));
+  const base = {model: cuerpo.rapido ? MODELO_RAPIDO : MODELO, max_tokens: MAX_TOKENS, system: SISTEMA, stream: true};
+  let texto = "", completo = false, motivo = "", intentos = 0;
+  const escribir = t => { if(!res.headersSent) res.writeHead(200, Object.assign({"content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", "x-lumbre": "2", "Access-Control-Expose-Headers": "x-lumbre"}, cors)); res.write(t); };
+  // Hasta tres llamadas. Si Anthropic falla antes de escribir, se reintenta; si corta a media respuesta,
+  // se le pide continuar desde lo ya escrito, para que la persona nunca reciba un mensaje a medias.
+  while(!completo && intentos < 3 && !control.signal.aborted){
+    if(intentos++ > 0) await new Promise(r => setTimeout(r, 700));
+    const previo = texto.replace(/\s+$/, "");
+    const mens = previo ? mensajes.concat([{role: "assistant", content: previo}]) : mensajes;
     let arriba;
     try{
-      arriba = await fetch(DESTINO, {method: "POST", signal: control.signal, headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: pedido});
-    }catch(e){ motivo = "red: " + (e && e.message); if(control.signal.aborted) return; continue; }
+      arriba = await fetch(DESTINO, {method: "POST", signal: control.signal, headers: {"content-type": "application/json", "x-api-key": CLAVE, "anthropic-version": "2023-06-01"}, body: JSON.stringify(Object.assign({messages: mens}, base))});
+    }catch(e){ motivo = "red: " + (e && e.message); continue; }
     if(!arriba.ok || !arriba.body){
       motivo = "estado " + arriba.status + ": " + (await arriba.text().catch(() => "")).slice(0, 300);
       console.error("Lumbre: Anthropic respondió", motivo);
       if(arriba.status === 429 || arriba.status >= 500) continue;   // saturación o fallo temporal: reintenta
       break;                                                        // clave, modelo o solicitud inválidos: no sirve reintentar
     }
-    const dec = new TextDecoder(); let resto = "";
+    if(previo && previo.length < texto.length){ /* los espacios finales recortados los repone la continuación */ texto = previo; }
+    const dec = new TextDecoder(); let resto = "", fin_ok = false;
     try{
       for await (const trozo of arriba.body){
         resto += dec.decode(trozo, {stream: true}); const lineas = resto.split("\n"); resto = lineas.pop();
         for(const l of lineas){ if(!l.startsWith("data:")) continue;
           let ev; try{ ev = JSON.parse(l.slice(5)); }catch(_){ continue; }
-          if(ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string" && ev.delta.text){
-            if(!enviado){ enviado = true; res.writeHead(200, Object.assign({"content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no"}, cors)); }
-            res.write(ev.delta.text);
-          } else if(ev.type === "error"){ motivo = "evento de error: " + JSON.stringify(ev.error || ev).slice(0, 300); console.error("Lumbre:", motivo); }
+          if(ev.type === "content_block_delta" && ev.delta && typeof ev.delta.text === "string" && ev.delta.text){ texto += ev.delta.text; escribir(ev.delta.text); }
+          else if(ev.type === "message_stop") fin_ok = true;
+          else if(ev.type === "error"){ motivo = "evento de error: " + JSON.stringify(ev.error || ev).slice(0, 300); console.error("Lumbre:", motivo); }
         }
       }
     }catch(e){ motivo = "corte de la respuesta: " + (e && e.message); if(!control.signal.aborted) console.error("Lumbre:", motivo); }
-    if(!enviado && !motivo) motivo = "respuesta vacía";
+    if(fin_ok && texto) completo = true;
+    else if(!motivo) motivo = texto ? "respuesta interrumpida" : "respuesta vacía";
+    if(!completo && texto) console.error("Lumbre: respuesta a medias (" + texto.length + " caracteres), se pide continuar |", motivo);
   }
-  if(enviado) return res.end();
+  if(res.headersSent){ if(completo) res.write("\u001e"); return res.end(); }   // \u001e = marca de respuesta completa
+  if(control.signal.aborted) return;
   console.error("Lumbre: consulta sin respuesta |", motivo);
   return fin(/estado 429/.test(motivo) ? 429 : 502, "No se pudo consultar");
 });
+// Al redesplegar, Render avisa con SIGTERM: se dejan terminar las respuestas en curso antes de salir.
+process.on("SIGTERM", () => { console.log("Lumbre API: cerrando tras terminar las respuestas en curso"); servidor.close(() => process.exit(0)); setTimeout(() => process.exit(0), 25000).unref(); });
 servidor.listen(PUERTO, () => console.log("Lumbre API escuchando en", PUERTO, "| modelo:", MODELO, "| orígenes:", ORIGENES.join(", ")));

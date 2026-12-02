@@ -658,18 +658,27 @@ async function consultar(mensajes, alTexto, cache, tier){
   const api = await apiPromesa; if(!api) throw {code:"sin_claude"};
   const lista = typeof mensajes==="string" ? [{role:"user", content:mensajes}] : mensajes;
   const pedir = () => fetch(api+"/v1/consultar", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({mensajes:lista, rapido:tier==="quick"})});
-  let r = null;
-  for(let intento = 1; intento <= 2; intento++){          // un reintento si la red o el servicio fallan de forma pasajera
-    try{ r = await pedir(); }catch(_){ r = null; }
-    if(r && (r.ok || (r.status < 500 && r.status !== 0))) break;
-    if(intento === 1) await new Promise(ok => setTimeout(ok, 1500));
+  let parcial = "";
+  for(let vuelta = 1; vuelta <= 2; vuelta++){              // si la respuesta llega cortada, se pide completa una vez más
+    let r = null;
+    for(let intento = 1; intento <= 2; intento++){         // un reintento si la red o el servicio fallan de forma pasajera
+      try{ r = await pedir(); }catch(_){ r = null; }
+      if(r && (r.ok || (r.status < 500 && r.status !== 0))) break;
+      if(intento === 1) await new Promise(ok => setTimeout(ok, 1500));
+    }
+    if(!r){ if(parcial) break; throw {code:"sin_red"}; }
+    if(r.status===429){ if(parcial) break; throw {code:"rate_limited"}; }
+    if(!r.ok || !r.body){ if(parcial) break; throw {code:"fallo", estado:r.status}; }
+    const marcado = r.headers.get("x-lumbre")==="2", lector = r.body.getReader(), dec = new TextDecoder(); let t = "";
+    try{ for(;;){ const paso = await lector.read(); if(paso.done) break; t += dec.decode(paso.value, {stream:true}); alTexto(t.replace(/\u001e/g, "")); } }catch(_){}
+    const completa = marcado ? t.endsWith("\u001e") : !!t.trim(); t = t.replace(/\u001e/g, "");
+    if(completa && t.trim()){ ultimoCortado = false; return t; }
+    if(t.length > parcial.length) parcial = t;
+    if(vuelta === 1) await new Promise(ok => setTimeout(ok, 1200));
   }
-  if(!r) throw {code:"sin_red"};
-  if(r.status===429) throw {code:"rate_limited"}; if(!r.ok || !r.body) throw {code:"fallo", estado:r.status};
-  const lector = r.body.getReader(), dec = new TextDecoder(); let t = "";
-  for(;;){ const paso = await lector.read(); if(paso.done) break; t += dec.decode(paso.value, {stream:true}); alTexto(t); }
-  ultimoCortado = false; if(!t.trim()) throw {code:"fallo"};
-  return t;
+  if(!parcial.trim()) throw {code:"fallo"};
+  alTexto(parcial); ultimoCortado = true;
+  return parcial;
 }
 function mensajeError(e){
   const c = e && e.code;
@@ -897,7 +906,7 @@ async function enviarChat(texto){
   const mensajes = hist.map((x,i) => ({role:x.role, content:(i===0 ? INSTR_CHAT+"\n\n"+contextoPersona(true)+"\n\nMensaje de la persona:\n" : "")+x.content}));
   try{
     const t = await consultar(mensajes, x => { burbuja.classList.remove("pensando"); enlazar(burbuja, separar(x).texto); if(!anclado && x){ anclado = true; desplazarA(burbuja, "start"); } });
-    estado.chat.push({role:"assistant",content:t}); estado.chat = estado.chat.slice(-40); precargar(t);
+    estado.chat.push({role:"assistant",content:t}); estado.chat = estado.chat.slice(-40); precargar(t); if(ultimoCortado && !EN_CLAUDE){ $("chat-aviso").textContent = "La respuesta quedó incompleta. Escribe «continúa» para que siga."; $("chat-aviso").hidden = false; }
     while(estado.chat.length && estado.chat[0].role!=="user") estado.chat.shift();
     guardar();
   }catch(e){ estado.chat.pop(); $("chat-aviso").textContent = mensajeError(e); $("chat-aviso").hidden = false; $("chat-entrada").value = texto; }
