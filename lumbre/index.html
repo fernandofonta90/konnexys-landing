@@ -59,7 +59,9 @@ header.barra{display:flex;align-items:center;justify-content:space-between;gap:1
 .marca svg{width:24px;height:24px;color:var(--flama)}
 .racha{display:flex;align-items:center;gap:6px;border:1.5px solid var(--linea);color:var(--tinta);border-radius:999px;padding:5px 12px;font-weight:600;font-size:.88rem;font-variant-numeric:tabular-nums}
 .racha svg{width:15px;height:15px;color:var(--flama);fill:var(--flama)}
-main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:6px 20px 0;display:flex;flex-direction:column}
+main::-webkit-scrollbar,.bienvenida::-webkit-scrollbar,.hoja .contenido::-webkit-scrollbar{display:none}
+.bienvenida,.hoja .contenido{scrollbar-width:none}
+main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:6px 20px 0;display:flex;flex-direction:column}
 .vista{display:none;flex-direction:column;gap:18px;flex:1;min-width:0;padding-bottom:20px}
 .vista.activa{display:flex}
 .vista>.atenuado{opacity:calc(1 - .94*var(--a,0));transform:scale(calc(1 - .07*var(--a,0)));filter:blur(calc(var(--a,0)*5px)) saturate(calc(1 - .7*var(--a,0)))}
@@ -238,14 +240,16 @@ nav.pie a[aria-current="page"] svg{background:var(--primario);color:var(--sobre-
 @container (min-width:273px) and (max-width:299px){
   .versiculo blockquote{font-size:1.38rem}
 }
-/* pantallas táctiles casi cuadradas (iPhone Duo cerrado o abierto, tabletas): el menú va a la derecha */
+/* pantallas táctiles casi cuadradas (iPhone Duo cerrado o abierto, tabletas): el menú es una cápsula de iconos a la derecha */
 .riel-derecha .app{display:grid;max-width:none;grid-template-columns:minmax(0,1fr) 70px;grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"barra nav" "paletas nav" "main nav"}
 .riel-derecha header.barra{grid-area:barra}
 .riel-derecha .paletas{grid-area:paletas}
 .riel-derecha main{grid-area:main}
-.riel-derecha nav.pie{grid-area:nav;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:10px 4px;border-right:0;border-left:1px solid var(--linea)}
-.riel-derecha nav.pie a{font-size:.64rem}
-.riel-derecha nav.pie a svg{padding:7px 11px 5px}
+.riel-derecha nav.pie{grid-area:nav;align-self:center;justify-self:center;display:flex;flex-direction:column;align-items:center;gap:4px;width:48px;padding:5px 0;border:1px solid color-mix(in srgb,var(--tinta) 16%,transparent);border-radius:24px;background:color-mix(in srgb,var(--tinta) 9%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.riel-derecha nav.pie a{width:38px;height:46px;display:grid;place-items:center;gap:0;border-radius:19px;font-size:0;color:var(--tinta)}
+.riel-derecha nav.pie a svg{width:24px;height:24px;padding:0;border-radius:0}
+.riel-derecha nav.pie a[aria-current="page"]{background:color-mix(in srgb,var(--tinta) 17%,transparent);color:var(--tinta)}
+.riel-derecha nav.pie a[aria-current="page"] svg{background:transparent;color:inherit;stroke-width:2.3}
 @media (max-width:719px){
   .riel-derecha header.barra{padding-inline:16px}
   .riel-derecha main{padding-inline:16px}
@@ -254,10 +258,9 @@ nav.pie a[aria-current="page"] svg{background:var(--primario);color:var(--sobre-
   .riel-derecha .versiculo button{padding:7px 11px;font-size:.84rem}
 }
 @media (min-width:720px){
-  .riel-derecha .app{max-width:1120px;grid-template-columns:minmax(0,1fr) 96px}
-  .riel-derecha nav.pie{gap:16px;padding:12px 6px}
-  .riel-derecha nav.pie a{font-size:.72rem}
-  .riel-derecha nav.pie a svg{padding:7px 12px 5px}
+  .riel-derecha .app{max-width:1120px;grid-template-columns:minmax(0,1fr) 84px}
+  .riel-derecha nav.pie{width:52px;gap:6px}
+  .riel-derecha nav.pie a{width:42px;height:50px}
 }
 @media (hover:hover){
   .btn:hover,.lamina:hover{filter:brightness(1.1)}
@@ -333,11 +336,10 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 .hoja{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .bienvenida .dentro{padding-top:calc(30px + env(safe-area-inset-top));padding-bottom:calc(26px + env(safe-area-inset-bottom))}
 @media (min-width:720px){ header.barra{padding-top:calc(16px + env(safe-area-inset-top))} nav.pie{padding-bottom:12px;padding-top:calc(12px + env(safe-area-inset-top))} }
-/* iPhone Duo: el menú vive dentro de la franja lateral del sistema, debajo de la isla, la hora y el wifi */
+/* iPhone Duo: la cápsula del menú vive dentro de la franja lateral del sistema, debajo de la isla, la hora y el wifi */
 .riel-derecha .app{padding-right:0;grid-template-columns:minmax(0,1fr) max(70px,env(safe-area-inset-right))}
-.riel-derecha nav.pie{background:transparent;border-left:0;justify-content:center;gap:10px;padding-top:calc(10px + env(safe-area-inset-top) + min(244px,env(safe-area-inset-right) * 3));padding-bottom:calc(10px + env(safe-area-inset-bottom))}
-@media (min-width:720px){ .riel-derecha .app{grid-template-columns:minmax(0,1fr) max(96px,env(safe-area-inset-right))} }
-@media (max-height:700px){ .riel-derecha nav.pie{gap:4px} .riel-derecha nav.pie a{font-size:.62rem;gap:2px} .riel-derecha nav.pie a svg{padding:6px 11px 4px} }
+.riel-derecha nav.pie{margin-top:min(244px,calc(env(safe-area-inset-right) * 3))}
+@media (min-width:720px){ .riel-derecha .app{grid-template-columns:minmax(0,1fr) max(84px,env(safe-area-inset-right))} }
 .riel-derecha .vista{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .riel-derecha #v-chat{padding-bottom:0}
 .riel-derecha .redactar{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
