@@ -86,6 +86,7 @@ p{margin:0}
 .versiculo cite{font-style:normal;font-weight:700;font-size:1rem;color:var(--llama);text-shadow:0 1px 8px rgba(4,7,28,.95)}
 .versiculo .fila{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .versiculo button{background:rgba(6,10,40,.55);border:1px solid rgba(255,255,255,.32);color:var(--sobre-noche);border-radius:999px;padding:8px 14px;font-weight:600;font-size:.88rem}
+.versiculo button.vd-suave{background:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:600;padding-block:6px;text-shadow:0 1px 8px rgba(4,7,28,.95)}
 .versiculo button[aria-pressed="true"]{background:var(--sobre-noche);color:#132768}
 .semana{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 .dia{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:.74rem;font-weight:600;color:var(--tinta-suave)}
@@ -122,6 +123,12 @@ p{margin:0}
 .puntos button[aria-current="true"]{width:24px;background-color:var(--primario)}
 /* consejero */
 #v-chat{gap:10px;padding-bottom:0}
+.chat-barra{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#chat-lista-titulo:focus{outline:none}
+.conv{display:flex;gap:6px;align-items:center}
+.conv .historia{flex:1;min-width:0}
+.conv .historia .cuerpo{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.conv .historia .meta{font-size:.78rem;color:var(--tinta-suave)}
 .mensajes{flex:1;display:flex;flex-direction:column;gap:12px;padding-bottom:6px}
 .msj{max-width:90%;padding:12px 15px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere}
 .msj.user{align-self:flex-end;background:var(--primario);color:var(--sobre-primario);border-bottom-right-radius:5px}
@@ -328,6 +335,7 @@ nav.pie a[aria-current="page"] svg{background:var(--primario);color:var(--sobre-
   @keyframes resalta{from{background:var(--flama)}}
   /* consejero */
   .msj.nuevo{animation:aparece .3s cubic-bezier(.2,.7,.2,1)}
+  .versiculo blockquote.cambia{animation:aparece .3s cubic-bezier(.2,.7,.2,1)}
   .msj.pensando,#reflexion.pensando{animation:late 1s ease-in-out infinite alternate}
   .sugerencias button{animation:aparece .32s cubic-bezier(.2,.7,.2,1) backwards}
   .sugerencias button:nth-child(2){animation-delay:.06s}.sugerencias button:nth-child(3){animation-delay:.12s}.sugerencias button:nth-child(4){animation-delay:.18s}
@@ -383,13 +391,17 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
       <div class="versiculo" id="nicho">
         <div class="vitral" id="vd-vitral" aria-hidden="true"></div>
         <svg class="flama" viewBox="0 0 34 44" aria-hidden="true"><path class="cuerpo" d="M17 1c7 9 12 15 12 24a12 12 0 0 1-24 0c0-5 3-8 5-13 2 3 4 5 5 8 2-5 3-11 2-19z"/><path class="nucleo" d="M17 21c3 4 5 6.5 5 9.5a5 5 0 0 1-10 0c0-3 2-5.5 5-9.5z"/></svg>
-        <span class="etiqueta">Versículo del día</span>
+        <span class="etiqueta" id="vd-etiqueta">Versículo del día</span>
         <blockquote id="vd-texto"></blockquote>
         <cite id="vd-cita"></cite>
         <div class="fila">
           <button type="button" id="vd-guardar" aria-pressed="false">Guardar</button>
           <button type="button" id="vd-copiar">Copiar</button>
           <button type="button" id="vd-preguntar">Interpretar</button>
+        </div>
+        <div class="fila">
+          <button type="button" class="vd-suave" id="vd-otro">Otro versículo</button>
+          <button type="button" class="vd-suave" id="vd-volver" hidden>Volver al del día</button>
         </div>
       </div>
       <div class="tarjeta" id="reto-hoy" hidden></div>
@@ -429,6 +441,16 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
     </section>
 
     <section class="vista" id="v-chat" aria-label="Chat">
+      <div class="chat-barra">
+        <button class="btn sec mini" type="button" id="chat-historial" aria-expanded="false" aria-controls="chat-lista-bloque">Conversaciones</button>
+        <button class="btn sec mini" type="button" id="chat-nueva">Nueva</button>
+      </div>
+      <div id="chat-lista-bloque" hidden>
+        <h2 id="chat-lista-titulo" tabindex="-1">Conversaciones anteriores</h2>
+        <p class="fila" id="chat-deshacer" role="status" hidden><span>Conversación borrada.</span> <button class="enlace" type="button" id="chat-deshacer-btn">Deshacer</button></p>
+        <ul class="lista" id="chat-lista" style="margin-top:8px"></ul>
+        <p class="suave" id="chat-lista-vacia" hidden>Aún no tienes conversaciones guardadas. Cuando escribas al consejero, aparecerán aquí.</p>
+      </div>
       <div class="mensajes" id="mensajes"></div>
       <div class="sugerencias" id="sugerencias"></div>
       <p class="aviso" id="chat-aviso" hidden></p>
@@ -562,7 +584,87 @@ const VERSICULOS = [
  ["Juan 8:12","Yo soy la luz del mundo: el que me sigue, no andará en tinieblas, mas tendrá la lumbre de la vida."],
  ["Gálatas 5:22-23","Mas el fruto del Espíritu es: caridad, gozo, paz, tolerancia, benignidad, bondad, fe, mansedumbre, templanza: contra tales cosas no hay ley."],
  ["Miqueas 6:8","Oh hombre, él te ha declarado qué sea lo bueno, y qué pida de ti Jehová: solamente hacer juicio, y amar misericordia, y humillarte para andar con tu Dios."],
- ["Salmos 118:24","Este es el día que hizo Jehová: nos gozaremos y alegraremos en él."]
+ ["Salmos 118:24","Este es el día que hizo Jehová: nos gozaremos y alegraremos en él."],
+ ["Salmos 91:1-2","El que habita al abrigo del Altísimo, morará bajo la sombra del Omnipotente. Diré yo a Jehová: Esperanza mía, y castillo mío; mi Dios, en él confiaré."],
+ ["Salmos 103:2-4","Bendice, alma mía a Jehová, y no olvides ninguno de sus beneficios. El es quien perdona todas tus iniquidades, el que sana todas tus dolencias; El que rescata del hoyo tu vida, el que te corona de favores y misericordias;"],
+ ["Salmos 139:23-24","Examíname, oh Dios, y conoce mi corazón: pruébame y reconoce mis pensamientos: Y ve si hay en mí camino de perversidad, y guíame en el camino eterno."],
+ ["Salmos 16:11","Me mostrarás la senda de la vida: hartura de alegrías hay con tu rostro; deleites en tu diestra para siempre."],
+ ["Salmos 30:5","Porque un momento será su furor; mas en su voluntad está la vida: por la tarde durará el lloro, y a la mañana vendrá la alegría."],
+ ["Salmos 32:8","Te haré entender, y te enseñaré el camino en que debes andar: sobre ti fijaré mis ojos."],
+ ["Salmos 55:22","Echa sobre Jehová tu carga, y él te sustentará; no dejará para siempre caído al justo."],
+ ["Salmos 62:5","Alma mía, en Dios solamente reposa; porque de él es mi esperanza."],
+ ["Salmos 73:26","Mi carne y mi corazón desfallecen: mas la roca de mi corazón y mi porción es Dios para siempre."],
+ ["Salmos 84:11","Porque sol y escudo es Jehová Dios: gracia y gloria dará Jehová: no quitará el bien a los que en integridad andan."],
+ ["Salmos 90:12","Enséñanos de tal modo a contar nuestros días, que traigamos al corazón sabiduría."],
+ ["Salmos 100:4-5","Entrad por sus puertas con reconocimiento, por sus atrios con alabanza: alabadle, bendecid su nombre. Porque Jehová es bueno: para siempre es su misericordia, y su verdad por todas las generaciones."],
+ ["Salmos 127:1","Si Jehová no edificare la casa, en vano trabajan los que la edifican: si Jehová no guardare la ciudad, en vano vela la guarda."],
+ ["Salmos 145:18","Cercano está Jehová a todos los que le invocan, a todos los que le invocan de veras."],
+ ["Salmos 147:3","El sana a los quebrantados de corazón, y liga sus heridas."],
+ ["Salmos 51:10","Crea en mí, oh Dios, un corazón limpio; y renueva un espíritu recto dentro de mí."],
+ ["Salmos 4:8","En paz me acostaré, y asimismo dormiré; porque solo tú, Jehová, me harás estar confiado."],
+ ["Salmos 19:14","Sean gratos los dichos de mi boca y la meditación de mi corazón delante de ti, oh Jehová, roca mía, y redentor mío."],
+ ["Salmos 42:11","¿Por qué te abates, oh alma mía, y por qué te conturbas en mí? Espera a Dios; porque aun le tengo de alabar; es él salvamento delante de mí, y el Dios mío."],
+ ["Salmos 56:3","En el día que temo, yo en ti confío."],
+ ["Proverbios 4:23","Sobre toda cosa guardada guarda tu corazón; porque de él mana la vida."],
+ ["Proverbios 15:1","La blanda respuesta quita la ira: mas la palabra áspera hace subir el furor."],
+ ["Proverbios 16:3","Encomienda a Jehová tus obras, y tus pensamientos serán afirmados."],
+ ["Proverbios 17:17","En todo tiempo ama el amigo; y el hermano para la angustia es nacido."],
+ ["Proverbios 18:10","Torre fuerte es el nombre de Jehová: a él correrá el justo, y será levantado."],
+ ["Proverbios 31:30","Engañosa es la gracia, y vana la hermosura: la mujer que teme a Jehová, ésa será alabada."],
+ ["Isaías 26:3","Tú le guardarás en completa paz, cuyo pensamiento en ti persevera; porque en ti se ha confiado."],
+ ["Isaías 43:2","Cuando pasares por las aguas, yo seré contigo; y por los ríos, no te anegarán. Cuando pasares por el fuego, no te quemarás, ni la llama arderá en ti."],
+ ["Isaías 55:8-9","Porque mis pensamientos no son vuestros pensamientos, ni vuestros caminos mis caminos, dijo Jehová. Como son más altos los cielos que la tierra, así son mis caminos más altos que vuestros caminos, y mis pensamientos más que vuestros pensamientos."],
+ ["Isaías 58:11","Y Jehová te pastoreará siempre, y en las sequías hartará tu alma, y engordará tus huesos; y serás como huerta de riego, y como manadero de aguas, cuyas aguas nunca faltan."],
+ ["Isaías 30:15","Porque así dijo el Señor Jehová, el Santo de Israel: En descanso y en reposo seréis salvos; en quietud y en confianza será vuestra fortaleza. Y no quisisteis,"],
+ ["Jeremías 17:7","Bendito el varón que se fía en Jehová, y cuya confianza es Jehová."],
+ ["Jeremías 31:3","Jehová se manifestó a mí ya mucho tiempo há, diciendo: Con amor eterno te he amado; por tanto te soporté con misericordia."],
+ ["Jeremías 33:3","Clama a mí, y te responderé, y te enseñaré cosas grandes y dificultosas que tú no sabes."],
+ ["Sofonías 3:17","Jehová en medio de ti, poderoso, él salvará; gozaráse sobre ti con alegría, callará de amor, se regocijará sobre ti con cantar."],
+ ["Nahúm 1:7","Bueno es Jehová para fortaleza en el día de la angustia; y conoce a los que en él confían."],
+ ["Deuteronomio 31:8","Y Jehová es el que va delante de ti; él será contigo, no te dejará, ni te desamparará; no temas, ni te intimides."],
+ ["Números 6:24-26","Jehová te bendiga, y te guarde: Haga resplandecer Jehová su rostro sobre ti, y haya de ti misericordia: Jehová alce a ti su rostro, y ponga en ti paz."],
+ ["Éxodo 14:14","Jehová peleará por vosotros, y vosotros estaréis quedos."],
+ ["Mateo 5:9","Bienaventurados los pacificadores: porque ellos serán llamados hijos de Dios."],
+ ["Mateo 5:14","Vosotros sois la luz del mundo: una ciudad asentada sobre un monte no se puede esconder."],
+ ["Mateo 6:34","Así que, no os congojéis por el día de mañana; que el día de mañana traerá su fatiga: basta al día su afán."],
+ ["Mateo 7:7","Pedid, y se os dará; buscad, y hallaréis; llamad, y se os abrirá."],
+ ["Mateo 18:20","Porque donde están dos o tres congregados en mi nombre, allí estoy en medio de ellos."],
+ ["Mateo 28:20","Enseñándoles que guarden todas las cosas que os he mandado: y he aquí, yo estoy con vosotros todos los días, hasta el fin del mundo. Amén."],
+ ["Marcos 10:27","Entonces Jesús mirándolos, dice: Para los hombres es imposible; mas para Dios, no; porque todas las cosas son posibles para Dios."],
+ ["Lucas 1:37","Porque ninguna cosa es imposible para Dios."],
+ ["Lucas 6:36","Sed pues misericordiosos, como también vuestro Padre es misericordioso."],
+ ["Juan 10:10","El ladrón no viene sino para hurtar, y matar, y destruir: yo he venido para que tengan vida, y para que la tengan en abundancia."],
+ ["Juan 13:34-35","Un mandamiento nuevo os doy: Que os améis unos a otros: como os he amado, que también os améis los unos a los otros. En esto conocerán todos que sois mis discípulos, si tuviereis amor los unos con los otros."],
+ ["Juan 15:5","Yo soy la vid, vosotros los pámpanos: el que está en mí, y yo en él, éste lleva mucho fruto; porque sin mí nada podéis hacer."],
+ ["Juan 16:33","Estas cosas os he hablado, para que en mí tengáis paz. En el mundo tendréis aflicción: mas confiad, yo he vencido al mundo."],
+ ["Romanos 5:8","Mas Dios encarece su caridad para con nosotros, porque siendo aún pecadores, Cristo murió por nosotros."],
+ ["Romanos 8:38-39","Por lo cual estoy cierto que ni la muerte, ni la vida, ni ángeles, ni principados, ni potestades, ni lo presente, ni lo por venir, Ni lo alto, ni lo bajo, ni ninguna criatura nos podrá apartar del amor de Dios, que es en Cristo Jesús Señor nuestro."],
+ ["Romanos 15:13","Y el Dios de esperanza os llene de todo gozo y paz creyendo, para que abundéis en esperanza por la virtud del Espíritu Santo."],
+ ["1 Corintios 10:13","No os ha tomado tentación, sino humana: mas fiel es Dios, que no os dejará ser tentados más de lo que podéis llevar; antes dará también juntamente con la tentación la salida, para que podáis aguantar."],
+ ["1 Corintios 13:4-7","La caridad es sufrida, es benigna; la caridad no tiene envidia, la caridad no hace sinrazón, no se ensancha; No es injuriosa, no busca lo suyo, no se irrita, no piensa el mal; No se huelga de la injusticia, mas se huelga de la verdad; Todo lo sufre, todo lo cree, todo lo espera, todo lo soporta."],
+ ["2 Corintios 5:17","De modo que si alguno está en Cristo, nueva criatura es: las cosas viejas pasaron; he aquí todas son hechas nuevas."],
+ ["2 Corintios 12:9","Y me ha dicho: Bástate mi gracia; porque mi potencia en la flaqueza se perfecciona. Por tanto, de buena gana me gloriaré más bien en mis flaquezas, porque habite en mí la potencia de Cristo."],
+ ["Gálatas 6:2","Sobrellevad los unos las cargas de los otros; y cumplid así la ley de Cristo."],
+ ["Gálatas 6:9","No nos cansemos, pues, de hacer bien; que a su tiempo segaremos, si no hubiéremos desmayado."],
+ ["Efesios 2:8-9","Porque por gracia sois salvos por la fe; y esto no de vosotros, pues es don de Dios: No por obras, para que nadie se gloríe."],
+ ["Efesios 4:2-3","Con toda humildad y mansedumbre, con paciencia soportando los unos a los otros en amor; Solícitos a guardar la unidad del Espíritu en el vínculo de la paz."],
+ ["Efesios 4:32","Antes sed los unos con los otros benignos, misericordiosos, perdonándoos los unos a los otros, como también Dios os perdonó en Cristo."],
+ ["Filipenses 4:19","Mi Dios, pues, suplirá todo lo que os falta conforme a sus riquezas en gloria en Cristo Jesús."],
+ ["Colosenses 3:13","Sufriéndoos los unos a los otros, y perdonándoos los unos a los otros si alguno tuviere queja del otro: de la manera que Cristo os perdonó, así también hacedlo vosotros."],
+ ["Colosenses 3:23-24","Y todo lo que hagáis, hacedlo de ánimo, como al Señor, y no a los hombres; Sabiendo que del Señor recibiréis la compensación de la herencia: porque al Señor Cristo servís."],
+ ["1 Tesalonicenses 5:16-18","Estad siempre gozosos. Orad sin cesar. Dad gracias en todo; porque esta es la voluntad de Dios para con vosotros en Cristo Jesús."],
+ ["Hebreos 4:16","Lleguémonos pues confiadamente al trono de la gracia, para alcanzar misericordia, y hallar gracia para el oportuno socorro."],
+ ["Hebreos 11:1","Es pues la fe la sustancia de las cosas que se esperan, la demostración de las cosas que no se ven."],
+ ["Hebreos 13:5","Sean las costumbres vuestras sin avaricia; contentos de lo presente; porque él dijo: No te desampararé, ni te dejaré."],
+ ["Santiago 1:5","Y si alguno de vosotros tiene falta de sabiduría, demándela a Dios, el cual da a todos abundantemente, y no zahiere; y le será dada."],
+ ["Santiago 1:19-20","Por esto, mis amados hermanos, todo hombre sea pronto para oir, tardío para hablar, tardío para airarse: Porque la ira del hombre no obra la justicia de Dios."],
+ ["1 Pedro 4:8","Y sobre todo, tened entre vosotros ferviente caridad; porque la caridad cubrirá multitud de pecados."],
+ ["1 Juan 1:9","Si confesamos nuestros pecados, él es fiel y justo para que nos perdone nuestros pecados, y nos limpie de toda maldad."],
+ ["1 Juan 4:18","En amor no hay temor; mas el perfecto amor echa fuera el temor: porque el temor tiene pena. De donde el que teme, no está perfecto en el amor."],
+ ["1 Juan 4:19","Nosotros le amamos a él, porque él nos amó primero."],
+ ["Apocalipsis 21:4","Y limpiará Dios toda lágrima de los ojos de ellos; y la muerte no será más; y no habrá más llanto, ni clamor, ni dolor: porque las primeras cosas son pasadas."],
+ ["Eclesiastés 4:12","Y si alguno prevaleciere contra el uno, dos estarán contra él; y cordón de tres dobleces no presto se rompe."],
+ ["Rut 1:16","Y Ruth respondió: No me ruegues que te deje, y me aparte de ti: porque donde quiera que tú fueres, iré yo; y donde quiera que vivieres, viviré. Tu pueblo será mi pueblo, y tu Dios mi Dios."]
 ];
 const LIBROS = [["Génesis",50],["Éxodo",40],["Levítico",27],["Números",36],["Deuteronomio",34],["Josué",24],["Jueces",21],["Rut",4],["1 Samuel",31],["2 Samuel",24],["1 Reyes",22],["2 Reyes",25],["1 Crónicas",29],["2 Crónicas",36],["Esdras",10],["Nehemías",13],["Ester",10],["Job",42],["Salmos",150],["Proverbios",31],["Eclesiastés",12],["Cantares",8],["Isaías",66],["Jeremías",52],["Lamentaciones",5],["Ezequiel",48],["Daniel",12],["Oseas",14],["Joel",3],["Amós",9],["Abdías",1],["Jonás",4],["Miqueas",7],["Nahúm",3],["Habacuc",3],["Sofonías",3],["Hageo",2],["Zacarías",14],["Malaquías",4],["Mateo",28],["Marcos",16],["Lucas",24],["Juan",21],["Hechos",28],["Romanos",16],["1 Corintios",16],["2 Corintios",13],["Gálatas",6],["Efesios",6],["Filipenses",4],["Colosenses",4],["1 Tesalonicenses",5],["2 Tesalonicenses",3],["1 Timoteo",6],["2 Timoteo",4],["Tito",3],["Filemón",1],["Hebreos",13],["Santiago",5],["1 Pedro",5],["2 Pedro",3],["1 Juan",5],["2 Juan",1],["3 Juan",1],["Judas",1],["Apocalipsis",22]];
 const PLANES = [
@@ -601,7 +703,7 @@ const INSTR = "Eres el acompañante de estudio bíblico de la app Lumbre. Respon
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2,"0");
 const iso = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
-const HOY = iso(new Date());
+let HOY = iso(new Date());
 function el(tag, props, hijos){
   const n = document.createElement(tag);
   if(props) for(const k in props){ if(k==="text") n.textContent = props[k]; else if(k==="class") n.className = props[k]; else if(k.startsWith("on")) n.addEventListener(k.slice(2), props[k]); else n.setAttribute(k, props[k]); }
@@ -611,16 +713,55 @@ function el(tag, props, hijos){
 function svg(path){ const s = document.createElementNS("http://www.w3.org/2000/svg","svg"); s.setAttribute("viewBox","0 0 24 24"); s.setAttribute("fill","none"); s.setAttribute("stroke","currentColor"); s.setAttribute("stroke-width","2"); s.setAttribute("stroke-linecap","round"); s.setAttribute("stroke-linejoin","round"); s.setAttribute("aria-hidden","true"); const p = document.createElementNS("http://www.w3.org/2000/svg","path"); p.setAttribute("d",path); s.appendChild(p); return s; }
 
 /* ---------- estado ---------- */
-const VACIO = () => ({paleta:"", perfil:{}, dias:[], favoritos:[], oraciones:[], chat:[], planes:{}, reflexiones:{}, actualizado:0});
+// chat: la conversación abierta. conversaciones: el historial (incluye la abierta, con el mismo id que chatId).
+// borradas: ids borrados con su hora, para que al sincronizar con la cuenta no reaparezcan.
+const VACIO = () => ({paleta:"", perfil:{}, dias:[], favoritos:[], oraciones:[], chat:[], chatId:"", conversaciones:[], borradas:[], planes:{}, reflexiones:{}, actualizado:0});
 let estado = VACIO();
 const CLAVE = "lumbre-estado-v1";
 function normalizar(e){ const b = VACIO(); if(!e || typeof e!=="object") return b; for(const k in b){ if(e[k]!==undefined && typeof e[k]===typeof b[k] && Array.isArray(e[k])===Array.isArray(b[k])) b[k]=e[k]; } return b; }
 try{ const g = localStorage.getItem(CLAVE); if(g) estado = normalizar(JSON.parse(g)); }catch(_){}
 
+/* ---------- historial de conversaciones ---------- */
+const MAX_CONV = 40, MAX_MSJ = 80;
+const nuevoId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36)+Math.random().toString(36).slice(2);
+function tituloDe(msjs){ const u = msjs.find(x => x.role==="user"); if(!u) return "Conversación";
+  let t = u.content.replace(/\s+/g," ").trim(); if(t.length>60){ t = t.slice(0,60); const c = t.lastIndexOf(" "); t = (c>30 ? t.slice(0,c) : t).replace(/[\s,;:.]+$/,"")+"…"; } return t; }
+function ordenarConversaciones(){ estado.conversaciones.sort((a,b) => b.actualizada - a.actualizada); estado.conversaciones = estado.conversaciones.slice(0, MAX_CONV); }
+// Copia la conversación abierta al historial.
+function archivarChat(){
+  if(!estado.chat.length) return;
+  if(!estado.chatId) estado.chatId = nuevoId();
+  const ahora = Date.now(); let c = estado.conversaciones.find(x => x.id===estado.chatId);
+  if(!c){ c = {id:estado.chatId, titulo:"", creada:ahora, actualizada:ahora, mensajes:[]}; estado.conversaciones.unshift(c); }
+  c.mensajes = estado.chat.slice(); if(!c.titulo) c.titulo = tituloDe(c.mensajes); c.actualizada = ahora;
+  ordenarConversaciones();
+}
+// Une dos historiales (este dispositivo y la cuenta): gana la versión más reciente de cada conversación
+// y no vuelve ninguna que se haya borrado después de su último cambio.
+function fusionarConversaciones(a, b){
+  const borradas = new Map(); [...a.borradas, ...b.borradas].forEach(x => { if(x && x.id && !(borradas.get(x.id) >= x.t)) borradas.set(x.id, x.t); });
+  const por = new Map(); [...a.conversaciones, ...b.conversaciones].forEach(c => { if(!c || !c.id || !Array.isArray(c.mensajes)) return; const p = por.get(c.id); if(!p || c.actualizada > p.actualizada) por.set(c.id, c); });
+  return {
+    conversaciones: [...por.values()].filter(c => !(borradas.get(c.id) >= c.actualizada)).sort((x,y) => y.actualizada - x.actualizada).slice(0, MAX_CONV),
+    borradas: [...borradas].map(([id,t]) => ({id, t})).sort((x,y) => y.t - x.t).slice(0, 200)
+  };
+}
+// Estados guardados antes del historial: la conversación que había pasa a ser la primera del historial.
+if(estado.chat.length && !estado.conversaciones.some(c => c.id===estado.chatId)) archivarChat();
+
+// Si el almacenamiento se llena, se descartan las conversaciones más antiguas (nunca la abierta).
+function guardarLocal(){
+  for(;;){
+    try{ localStorage.setItem(CLAVE, JSON.stringify(estado)); return; }
+    catch(e){ if(!e || (e.name!=="QuotaExceededError" && e.code!==22)) return;
+      const i = estado.conversaciones.findLastIndex(c => c.id!==estado.chatId); if(i<0) return; estado.conversaciones.splice(i,1); }
+  }
+}
+
 let docRef = null, escribiendo = Promise.resolve(), temporizador = null, soloLectura = false;
 function guardar(){
   estado.actualizado = Date.now();
-  try{ localStorage.setItem(CLAVE, JSON.stringify(estado)); }catch(_){}
+  guardarLocal();
   if(!docRef || soloLectura) return;
   clearTimeout(temporizador);
   temporizador = setTimeout(() => {
@@ -654,9 +795,17 @@ const remotoListo = (async function conectar(){
     if(!id) return;
     const ref = db.doc("data/users/"+id+"/estado");
     const snap = await Promise.race([ref.get(), new Promise((_,r) => setTimeout(() => r(new Error("tiempo")), 10000))]);
-    if(snap.exists){ const remoto = normalizar(snap.data()); if(remoto.actualizado > estado.actualizado){ estado = remoto; try{ localStorage.setItem(CLAVE, JSON.stringify(estado)); }catch(_){} pintarTodo(); } }
+    let subir = !snap.exists;
+    if(snap.exists){ const remoto = normalizar(snap.data()), f = fusionarConversaciones(estado, remoto);
+      const firma = l => l.map(c => c.id+":"+c.actualizada).join();
+      if(remoto.actualizado > estado.actualizado) estado = remoto; else subir = true;
+      if(firma(f.conversaciones)!==firma(remoto.conversaciones) || f.borradas.length!==remoto.borradas.length) subir = true;
+      estado.conversaciones = f.conversaciones; estado.borradas = f.borradas;
+      // La conversación abierta se borró en otro dispositivo
+      if(estado.chatId && f.borradas.some(x => x.id===estado.chatId) && !f.conversaciones.some(c => c.id===estado.chatId)){ estado.chat = []; estado.chatId = ""; }
+      guardarLocal(); pintarTodo(); }
     docRef = ref;
-    if(!snap.exists || estado.actualizado > (snap.exists ? normalizar(snap.data()).actualizado : 0)) { if(estado.actualizado) guardar(); }
+    if(subir && estado.actualizado) guardar();
   }catch(_){}
 })();
 
@@ -861,8 +1010,25 @@ async function textoDe(ref){ const re = new RegExp(RE_REF.source), m = re.exec(r
   return t || null; }
 
 /* ---------- Hoy ---------- */
-const inicioAnio = new Date(new Date().getFullYear(),0,0);
-const VD = VERSICULOS[Math.floor((new Date() - inicioAnio)/864e5) % VERSICULOS.length];
+// Versículo del día: el mismo todo el día y distinto cada día. "Otro" muestra otro sin cambiar el del día.
+const numeroDia = d => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())/864e5);
+// Orden barajado fijo, para que días seguidos no traigan versículos del mismo libro
+const ORDEN_VD = (() => { const o = VERSICULOS.map((_,i) => i); let x = 1909;
+  for(let i=o.length-1; i>0; i--){ x = (Math.imul(x, 1664525) + 1013904223) >>> 0; const j = x % (i+1); [o[i],o[j]] = [o[j],o[i]]; } return o; })();
+const vdDelDia = () => VERSICULOS[ORDEN_VD[numeroDia(new Date()) % VERSICULOS.length]];
+let VD = vdDelDia(), vdOtro = false, vdVistos = [];
+function cambiarVersiculo(v, otro){ VD = v; vdOtro = otro; pintarHoy(); const b = $("vd-texto"); if(!QUIETO){ b.classList.remove("cambia"); void b.offsetWidth; b.classList.add("cambia"); } }
+function otroVersiculo(){
+  vdVistos = [VD, ...vdVistos].slice(0, 12);
+  const libres = VERSICULOS.filter(v => v!==vdDelDia() && !vdVistos.includes(v));
+  cambiarVersiculo(libres[Math.floor(Math.random()*libres.length)], true);
+}
+$("vd-otro").addEventListener("click", otroVersiculo);
+$("vd-volver").addEventListener("click", () => { cambiarVersiculo(vdDelDia(), false); $("vd-otro").focus(); });
+// Si la app queda abierta de un día para otro, al volver se actualiza el día (fecha, versículo, racha).
+function alCambiarDia(){ const hoy = iso(new Date()); if(hoy===HOY) return; HOY = hoy; VD = vdDelDia(); vdOtro = false; vdVistos = []; pintarHoy(); }
+document.addEventListener("visibilitychange", () => { if(document.visibilityState==="visible") alCambiarDia(); });
+setInterval(alCambiarDia, 60000);
 function racha(){
   const s = new Set(estado.dias); let d = new Date(), n = 0;
   if(!s.has(iso(d))) d.setDate(d.getDate()-1);
@@ -874,6 +1040,7 @@ function pintarHoy(){
   $("fecha").textContent = ahora.toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"});
   $("saludo").textContent = h<12 ? "Buenos días" : h<19 ? "Buenas tardes" : "Buenas noches";
   $("vd-texto").textContent = VD[1]; $("vd-cita").textContent = VD[0];
+  $("vd-etiqueta").textContent = vdOtro ? "Otro versículo" : "Versículo del día"; $("vd-volver").hidden = !vdOtro;
   const guardado = estado.favoritos.some(f => f[0]===VD[0]);
   $("vd-guardar").setAttribute("aria-pressed", guardado); $("vd-guardar").textContent = guardado ? "Guardado" : "Guardar";
   const n = racha(), r = $("racha");
@@ -955,14 +1122,16 @@ function pintarChat(){
   const m = $("mensajes"); m.replaceChildren();
   if(!estado.chat.length) m.appendChild(el("div",{class:"msj assistant",text:"Hola. Estoy aquí para acompañarte en "+((estado.perfil||{}).civil==="casado" ? "tu matrimonio y tu familia" : "tu vida, tus relaciones y tu familia")+", siempre de la mano de la Palabra de Dios. Cuéntame qué está pasando y lo vemos juntos."}));
   estado.chat.forEach(x => { const g = el("div",{class:"msj "+x.role}); if(x.role==="assistant") enlazar(g, separar(x.content).texto); else g.textContent = x.content; m.appendChild(g); });
+  $("chat-nueva").hidden = !estado.chat.length;
   const s = $("sugerencias"); s.replaceChildren();
   if(!estado.chat.length) sugerenciasPara().forEach(t => s.appendChild(el("button",{type:"button",text:t,onclick:() => enviarChat(t)})));
   else { const u = estado.chat[estado.chat.length-1]; if(u.role==="assistant" && !ocupado) separar(u.content).ops.forEach(t => s.appendChild(el("button",{type:"button",text:t,style:"border-color:var(--primario);color:var(--primario);font-weight:600",onclick:() => enviarChat(t)})));
-    s.appendChild(el("button",{type:"button",text:"Empezar una conversación nueva",onclick:() => { if(ocupado) return; estado.chat = []; guardar(); pintarChat(); }})); }
+  }
 }
 function alFinal(){ const p = $("principal"); p.scrollTop = p.scrollHeight; }
 async function enviarChat(texto){
   texto = (texto||"").trim(); if(!texto || ocupado) return;
+  if(listaAbierta) verLista(false);
   ocupado = true; $("chat-enviar").disabled = true; $("chat-aviso").hidden = true;
   estado.chat.push({role:"user",content:texto.slice(0,4000)}); pintarChat(); if($("mensajes").lastElementChild) $("mensajes").lastElementChild.classList.add("nuevo");
   let anclado = false; const burbuja = el("div",{class:"msj assistant nuevo pensando",text:"Pensando…"}); $("mensajes").appendChild(burbuja); alFinal();
@@ -970,15 +1139,57 @@ async function enviarChat(texto){
   const mensajes = hist.map((x,i) => ({role:x.role, content:(i===0 ? INSTR_CHAT+"\n\n"+contextoPersona(true)+"\n\nMensaje de la persona:\n" : "")+x.content}));
   try{
     const t = await consultar(mensajes, x => { burbuja.classList.remove("pensando"); enlazar(burbuja, separar(x).texto); if(!anclado && x){ anclado = true; desplazarA(burbuja, "start"); } });
-    estado.chat.push({role:"assistant",content:t}); estado.chat = estado.chat.slice(-40); precargar(t); if(ultimoCortado && !EN_CLAUDE){ $("chat-aviso").textContent = "La respuesta quedó incompleta. Escribe «continúa» para que siga."; $("chat-aviso").hidden = false; }
+    estado.chat.push({role:"assistant",content:t}); estado.chat = estado.chat.slice(-MAX_MSJ); precargar(t); if(ultimoCortado && !EN_CLAUDE){ $("chat-aviso").textContent = "La respuesta quedó incompleta. Escribe «continúa» para que siga."; $("chat-aviso").hidden = false; }
     while(estado.chat.length && estado.chat[0].role!=="user") estado.chat.shift();
-    guardar();
+    archivarChat(); guardar(); if(listaAbierta) pintarLista();
   }catch(e){ estado.chat.pop(); $("chat-aviso").textContent = mensajeError(e); $("chat-aviso").hidden = false; $("chat-entrada").value = texto; }
   ocupado = false; $("chat-enviar").disabled = false; const y = $("principal").scrollTop; pintarChat(); $("principal").scrollTop = y;
 }
 $("chat-form").addEventListener("submit", e => { e.preventDefault(); const c = $("chat-entrada"), t = c.value; c.value = ""; c.style.height = ""; enviarChat(t); });
 $("chat-entrada").addEventListener("input", e => { const c = e.currentTarget; c.style.height = "auto"; c.style.height = Math.min(c.scrollHeight,140)+"px"; });
 $("chat-entrada").addEventListener("keydown", e => { if(e.key==="Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches){ e.preventDefault(); $("chat-form").requestSubmit(); } });
+// Historial: lista de conversaciones anteriores dentro de la vista del chat
+let listaAbierta = false, deshacer = null, deshacerTiempo = null;
+function cuandoFue(ms){ const d = new Date(ms), ahora = new Date(), dias = numeroDia(ahora) - numeroDia(d);
+  const hora = d.toLocaleTimeString("es-MX",{hour:"numeric",minute:"2-digit"});
+  if(dias===0) return "Hoy, "+hora; if(dias===1) return "Ayer, "+hora;
+  return d.toLocaleDateString("es-MX", d.getFullYear()===ahora.getFullYear() ? {day:"numeric",month:"long"} : {day:"numeric",month:"long",year:"numeric"}); }
+function pintarLista(){
+  const l = $("chat-lista"); l.replaceChildren();
+  estado.conversaciones.forEach(c => { const n = c.mensajes.length, actual = c.id===estado.chatId;
+    l.appendChild(el("li",{class:"conv"},[
+      el("button",{class:"historia",type:"button","aria-current":actual ? "true" : "false",onclick:() => abrirConversacion(c.id)},[
+        el("span",{class:"cuerpo"},[el("span",{text:c.titulo || "Conversación"}), el("span",{class:"meta",text:cuandoFue(c.actualizada)+" · "+n+(n===1?" mensaje":" mensajes")+(actual?" · Abierta":"")})])]),
+      el("button",{class:"icono",type:"button","aria-label":"Borrar «"+(c.titulo || "Conversación")+"»",onclick:() => borrarConversacion(c.id)},[svg("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")])
+    ])); });
+  $("chat-lista-vacia").hidden = !!estado.conversaciones.length;
+}
+function verLista(abrir){
+  listaAbierta = abrir; $("chat-lista-bloque").hidden = !abrir;
+  ["mensajes","sugerencias","chat-form"].forEach(id => $(id).hidden = abrir); if(abrir) $("chat-aviso").hidden = true;
+  const b = $("chat-historial"); b.textContent = abrir ? "Volver al chat" : "Conversaciones"; b.setAttribute("aria-expanded", abrir);
+  if(abrir){ pintarLista(); $("principal").scrollTop = 0; $("chat-lista-titulo").focus({preventScroll:true}); }
+  else { $("chat-deshacer").hidden = true; deshacer = null; alFinal(); }
+}
+function nuevaConversacion(){ if(ocupado) return; estado.chat = []; estado.chatId = ""; guardar(); pintarChat(); verLista(false); $("chat-entrada").focus(); }
+function abrirConversacion(id){ if(ocupado) return; const c = estado.conversaciones.find(x => x.id===id); if(!c) return;
+  estado.chat = c.mensajes.slice(); estado.chatId = c.id; guardar(); pintarChat(); verLista(false); }
+function borrarConversacion(id){ if(ocupado) return; const i = estado.conversaciones.findIndex(x => x.id===id); if(i<0) return;
+  const c = estado.conversaciones[i], eraAbierta = id===estado.chatId;
+  estado.conversaciones.splice(i,1); estado.borradas = [{id, t:Date.now()}, ...estado.borradas.filter(x => x.id!==id)].slice(0,200);
+  if(eraAbierta){ estado.chat = []; estado.chatId = ""; pintarChat(); }
+  guardar(); pintarLista();
+  deshacer = {c, eraAbierta}; $("chat-deshacer").hidden = false; clearTimeout(deshacerTiempo);
+  deshacerTiempo = setTimeout(() => { $("chat-deshacer").hidden = true; deshacer = null; }, 8000);
+  const sig = $("chat-lista").querySelectorAll(".historia")[Math.min(i, estado.conversaciones.length-1)]; (sig || $("chat-deshacer-btn")).focus();
+}
+$("chat-deshacer-btn").addEventListener("click", () => { if(!deshacer) return; const {c, eraAbierta} = deshacer; deshacer = null; clearTimeout(deshacerTiempo);
+  c.actualizada = Math.max(c.actualizada, Date.now()); estado.borradas = estado.borradas.filter(x => x.id!==c.id);
+  estado.conversaciones.unshift(c); ordenarConversaciones();
+  if(eraAbierta && !estado.chat.length){ estado.chat = c.mensajes.slice(); estado.chatId = c.id; pintarChat(); }
+  guardar(); $("chat-deshacer").hidden = true; pintarLista(); });
+$("chat-historial").addEventListener("click", () => verLista(!listaAbierta));
+$("chat-nueva").addEventListener("click", nuevaConversacion);
 
 /* ---------- Estudio ---------- */
 const guiaDe = pasaje => "Prepara una guía de estudio sobre: "+pasaje+". Incluye, con subtítulos en línea propia: Contexto (quién escribe, a quién y cuándo), Ideas principales (3 puntos), Preguntas para reflexionar (3) y Aplicación para hoy. Máximo 280 palabras.";
@@ -1030,7 +1241,7 @@ $("oracion-guiada").addEventListener("click", () => {
 
 /* ---------- Temas y Escuchar ---------- */
 (function(){
-  const c = $("temas"), base = Math.floor((new Date() - inicioAnio)/864e5);
+  const c = $("temas"), base = numeroDia(new Date());
   for(let k=0;k<6;k++){ const t = TEMAS[(base+k)%TEMAS.length];
     c.appendChild(el("button",{class:"lamina g"+(k+1),type:"button",onclick:() => generarEnHoja(t, contextoPersona()+"\n\nEscribe una reflexión breve sobre el tema «"+t+"» a la luz de la Biblia: dos o tres pasajes con su referencia, qué enseñan y un paso práctico para hoy. Unas 170 palabras.")},[el("span",{text:t})])); }
   const mover = d => c.scrollBy({left:d*c.clientWidth*.7, behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
