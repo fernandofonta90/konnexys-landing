@@ -3,7 +3,7 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "8";
+const VERSION = "9";
 const ARRANQUE = new Date();
 // Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
 const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
@@ -62,13 +62,35 @@ function validar(cuerpo){
 }
 function cabecerasCors(origen){
   const h = {"Vary": "Origin"};
-  if(origen && ORIGENES.includes(origen)){ h["Access-Control-Allow-Origin"] = origen; h["Access-Control-Allow-Methods"] = "POST, OPTIONS"; h["Access-Control-Allow-Headers"] = "content-type"; h["Access-Control-Max-Age"] = "86400"; }
+  if(origen && ORIGENES.includes(origen)){ h["Access-Control-Allow-Origin"] = origen; h["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"; h["Access-Control-Allow-Headers"] = "content-type"; h["Access-Control-Max-Age"] = "86400"; }
   return h;
 }
 function leerJson(req, max){
   return new Promise((ok, mal) => { let t = "", n = 0;
     req.on("data", c => { n += c.length; if(n > max){ mal(new Error("grande")); req.destroy(); } else t += c; });
     req.on("end", () => { try{ ok(JSON.parse(t || "{}")); }catch(e){ mal(e); } }); req.on("error", mal); });
+}
+
+// ---- YouVersion Platform: versiones de la Biblia con licencia, solo en línea ----
+const CLAVE_YV = process.env.YOUVERSION_APP_KEY || "";
+const YV = "https://api.youversion.com/v1";
+let biblias = null, bibliasHora = 0; const usoYV = new Map();
+function permitirYV(ip){ const ahora = Date.now(), u = usoYV.get(ip) || []; const rec = u.filter(t => ahora - t < 600000); if(rec.length >= 120) return false; rec.push(ahora); usoYV.set(ip, rec); if(usoYV.size > 5000) usoYV.clear(); return true; }
+async function pedirYV(camino){
+  const r = await fetch(YV + camino, {headers: {"X-YVP-App-Key": CLAVE_YV, "accept": "application/json"}});
+  const t = await r.text(); let j = null; try{ j = JSON.parse(t); }catch(_){}
+  return {estado: r.status, json: j, texto: t};
+}
+async function listarBiblias(){
+  if(biblias && Date.now() - bibliasHora < 3600000) return biblias;
+  const lista = []; let ficha = "";
+  for(let i = 0; i < 6; i++){
+    const r = await pedirYV("/bibles?language_ranges[]=es&page_size=99" + (ficha ? "&page_token=" + encodeURIComponent(ficha) : ""));
+    if(r.estado !== 200 || !r.json) throw new Error("YouVersion " + r.estado + ": " + r.texto.slice(0, 200));
+    for(const b of (r.json.data || [])) lista.push({id: b.id, sigla: b.abbreviation || b.local_abbreviation || "", titulo: b.local_title || b.title || "", idioma: b.language_tag || "", derechos: b.copyright || b.copyright_short || ""});
+    ficha = r.json.next_page_token || ""; if(!ficha) break;
+  }
+  biblias = lista; bibliasHora = Date.now(); return lista;
 }
 
 const servidor = http.createServer(async (req, res) => {
@@ -102,7 +124,35 @@ const servidor = http.createServer(async (req, res) => {
       }catch(e){ p.error = "corte: " + (e && e.message) + (e && e.cause ? " | " + (e.cause.code || e.cause.message) : ""); }
       p.ms_total = Date.now() - t0; info.prueba_larga = p;
     }
+    info.youversion_configurada = !!CLAVE_YV;
+    if(/[?&]probar=3/.test(req.url || "") && CLAVE_YV && Date.now() - ultimaPrueba > 60000){   // qué versiones en español deja usar la clave y cómo llega un pasaje
+      ultimaPrueba = Date.now(); const y = {};
+      try{ const b = await pedirYV("/bibles?language_ranges[]=es&page_size=99"); y.estado_lista = b.estado; y.cantidad = b.json && b.json.data ? b.json.data.length : 0; y.hay_mas = !!(b.json && b.json.next_page_token);
+        y.muestra_cruda = b.json && b.json.data && b.json.data[0] ? b.json.data[0] : b.texto.slice(0, 400);
+        y.versiones = (b.json && b.json.data || []).map(v => [v.id, v.abbreviation || v.local_abbreviation, v.local_title || v.title].join(" | "));
+        const primera = b.json && b.json.data && b.json.data[0];
+        if(primera){ const p = await pedirYV("/bibles/" + primera.id + "/passages/JHN.3.16"); y.estado_pasaje = p.estado; y.pasaje_crudo = p.texto.slice(0, 700); }
+      }catch(e){ y.error = String(e && e.message); }
+      info.youversion = y;
+    }
     res.writeHead(200, {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}); return res.end(JSON.stringify(info, null, 1));
+  }
+  if(ruta === "/v1/biblias" || ruta === "/v1/pasaje"){
+    if(req.method === "OPTIONS"){ res.writeHead(204, cors); return res.end(); }
+    if(req.method !== "GET") return fin(405, "Método no permitido");
+    if(!ORIGENES.includes(origen)) return fin(403, "Origen no permitido");
+    if(!CLAVE_YV) return fin(503, "YouVersion sin configurar");
+    const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+    if(!permitirYV(ip)) return fin(429, "Demasiadas lecturas seguidas");
+    const json = (codigo, o) => { res.writeHead(codigo, Object.assign({"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}, cors)); res.end(JSON.stringify(o)); };
+    try{
+      if(ruta === "/v1/biblias") return json(200, {biblias: await listarBiblias()});
+      const q = new URL(req.url, "http://x").searchParams, id = q.get("biblia") || "", ref = q.get("ref") || "";
+      if(!/^\d{1,6}$/.test(id) || !/^[A-Z0-9]{3}\.\d{1,3}(\.\d{1,3}(-\d{1,3})?)?$/.test(ref)) return fin(400, "Referencia no válida");
+      const r = await pedirYV("/bibles/" + id + "/passages/" + ref + "?format=html");
+      if(r.estado !== 200 || !r.json){ anotar("youversion " + r.estado + " " + ref); return fin(r.estado === 404 ? 404 : 502, "No se pudo leer el pasaje"); }
+      return json(200, r.json);
+    }catch(e){ anotar("youversion: " + (e && e.message)); return fin(502, "No se pudo consultar YouVersion"); }
   }
   if(ruta !== "/v1/consultar") return fin(404, "No encontrado");
   if(req.method === "OPTIONS"){ res.writeHead(204, cors); return res.end(); }

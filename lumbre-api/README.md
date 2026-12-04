@@ -25,6 +25,7 @@ Comprueba con `GET /salud`, que responde `Lumbre API en línea`.
 | `LUMBRE_TOPE_DIARIO` | `1500` | Consultas totales por día |
 | `LUMBRE_TOPE_IP_10MIN` | `20` | Consultas por persona cada 10 minutos |
 | `LUMBRE_TOPE_IP_DIA` | `120` | Consultas por persona por día |
+| `YOUVERSION_APP_KEY` | — | App Key de YouVersion Platform; habilita `/v1/biblias` y `/v1/pasaje` (versiones con licencia, solo en línea) |
 
 ## Qué protege y qué no
 
