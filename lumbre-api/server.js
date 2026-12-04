@@ -3,7 +3,7 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "10";
+const VERSION = "11";
 const ARRANQUE = new Date();
 // Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
 const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
@@ -83,15 +83,22 @@ async function pedirYV(camino){
 }
 async function listarBiblias(){
   if(biblias && Date.now() - bibliasHora < 3600000) return biblias;
-  const lista = []; let ficha = "";
+  const crudas = []; let ficha = "";
   for(let i = 0; i < 6; i++){
     const r = await pedirYV("/bibles?language_ranges[]=es&page_size=99" + (ficha ? "&page_token=" + encodeURIComponent(ficha) : ""));
     if(r.estado !== 200 || !r.json) throw new Error("YouVersion " + r.estado + ": " + r.texto.slice(0, 200));
-    for(const b of (r.json.data || [])) lista.push({id: b.id, sigla: b.localized_abbreviation || b.abbreviation || "", titulo: b.localized_title || b.title || "", idioma: b.language_tag || "", editorial: b.publisher_name || "", derechos: b.copyright || "", libros: b.books || [], enlace: b.youversion_deep_link || ""});
-    ficha = r.json.next_page_token || ""; if(!ficha) break;
+    crudas.push(...(r.json.data || [])); ficha = r.json.next_page_token || ""; if(!ficha) break;
   }
+  // La atribución es obligatoria: sale de la ficha de cada versión (copyright y, si falta, promotional_content). Sin atribución, la versión no se ofrece.
+  const lista = (await Promise.all(crudas.map(async b => {
+    let d = b; try{ const r = await pedirYV("/bibles/" + b.id); if(r.estado === 200 && r.json) d = r.json; }catch(_){}
+    const atribucion = sinEtiquetas(d.copyright) || sinEtiquetas(d.promotional_content);
+    if(!atribucion) return null;
+    return {id: String(b.id), sigla: d.localized_abbreviation || d.abbreviation || "", titulo: d.localized_title || d.title || "", editorial: d.publisher_name || "", atribucion: atribucion.slice(0, 900), libros: d.books || b.books || [], enlace: d.youversion_deep_link || ""};
+  }))).filter(Boolean);
   biblias = lista; bibliasHora = Date.now(); return lista;
 }
+function sinEtiquetas(t){ return String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim(); }
 
 const servidor = http.createServer(async (req, res) => {
   const origen = req.headers.origin || "", cors = cabecerasCors(origen);
@@ -135,6 +142,14 @@ const servidor = http.createServer(async (req, res) => {
       }catch(e){ y.error = String(e && e.message); }
       info.youversion = y;
     }
+    if(/[?&]probar=4/.test(req.url || "") && CLAVE_YV && Date.now() - ultimaPrueba > 60000){   // cómo llega el HTML de un capítulo y la atribución de cada versión
+      ultimaPrueba = Date.now(); const y = {};
+      try{ const l = await listarBiblias(); y.versiones = l.map(v => ({id: v.id, sigla: v.sigla, titulo: v.titulo, atribucion: v.atribucion.slice(0, 160), libros: v.libros.length}));
+        const id = (l.find(v => /NVI/.test(v.sigla)) || l[0] || {}).id; const p = await pedirYV("/bibles/" + id + "/passages/PSA.117?format=html"); y.biblia = id; y.estado = p.estado; y.html_salmo_117 = p.json ? String(p.json.content).slice(0, 2600) : p.texto.slice(0, 600); y.campos = p.json ? Object.keys(p.json) : [];
+        const q = await pedirYV("/bibles/" + id + "/passages/JHN.3.16-17?format=html"); y.html_rango = q.json ? String(q.json.content).slice(0, 1200) : q.texto.slice(0, 300);
+      }catch(e){ y.error = String(e && e.message); }
+      info.youversion_html = y;
+    }
     res.writeHead(200, {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}); return res.end(JSON.stringify(info, null, 1));
   }
   if(ruta === "/v1/biblias" || ruta === "/v1/pasaje"){
@@ -151,7 +166,9 @@ const servidor = http.createServer(async (req, res) => {
       if(!/^\d{1,6}$/.test(id) || !/^[A-Z0-9]{3}\.\d{1,3}(\.\d{1,3}(-\d{1,3})?)?$/.test(ref)) return fin(400, "Referencia no válida");
       const r = await pedirYV("/bibles/" + id + "/passages/" + ref + "?format=html");
       if(r.estado !== 200 || !r.json){ anotar("youversion " + r.estado + " " + ref); return fin(r.estado === 404 ? 404 : 502, "No se pudo leer el pasaje"); }
-      return json(200, r.json);
+      const v = (await listarBiblias()).find(x => x.id === id);
+      if(!v) return fin(404, "Versión no disponible");
+      return json(200, {html: String(r.json.content || ""), referencia: r.json.reference || "", sigla: v.sigla, titulo: v.titulo, atribucion: v.atribucion, enlace: v.enlace});
     }catch(e){ anotar("youversion: " + (e && e.message)); return fin(502, "No se pudo consultar YouVersion"); }
   }
   if(ruta !== "/v1/consultar") return fin(404, "No encontrado");
