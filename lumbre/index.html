@@ -1014,7 +1014,7 @@ async function abrirPasajeYV(ver, li, cap, v1, v2){
         if(!n.textContent.trim()){ blanco = el("span",{class:"yv-v"}); let sig = n.nextSibling; while(sig && !(sig.nodeType===1 && sig.classList.contains("yv-v"))){ const otro = sig.nextSibling; blanco.appendChild(sig); sig = otro; } n.after(blanco); }
         blanco.classList.add("resaltado"); if(!marca) marca = blanco; });
       dest.appendChild(el("span",{class:"nota-pasaje",text:dato.atribucion}));
-      dest.appendChild(el("span",{class:"nota-pasaje",text:(dato.titulo || ver.titulo)+". Texto leído en línea a través de YouVersion Platform."}));
+      dest.appendChild(el("span",{class:"nota-pasaje",text:(dato.titulo || ver.titulo)+". Texto leído en línea."}));
       if(marca) desplazarA(marca, "center"); else dest.parentElement.scrollTop = 0; }
   });
 }
