@@ -3,7 +3,7 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "9";
+const VERSION = "10";
 const ARRANQUE = new Date();
 // Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
 const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
@@ -87,7 +87,7 @@ async function listarBiblias(){
   for(let i = 0; i < 6; i++){
     const r = await pedirYV("/bibles?language_ranges[]=es&page_size=99" + (ficha ? "&page_token=" + encodeURIComponent(ficha) : ""));
     if(r.estado !== 200 || !r.json) throw new Error("YouVersion " + r.estado + ": " + r.texto.slice(0, 200));
-    for(const b of (r.json.data || [])) lista.push({id: b.id, sigla: b.abbreviation || b.local_abbreviation || "", titulo: b.local_title || b.title || "", idioma: b.language_tag || "", derechos: b.copyright || b.copyright_short || ""});
+    for(const b of (r.json.data || [])) lista.push({id: b.id, sigla: b.localized_abbreviation || b.abbreviation || "", titulo: b.localized_title || b.title || "", idioma: b.language_tag || "", editorial: b.publisher_name || "", derechos: b.copyright || "", libros: b.books || [], enlace: b.youversion_deep_link || ""});
     ficha = r.json.next_page_token || ""; if(!ficha) break;
   }
   biblias = lista; bibliasHora = Date.now(); return lista;
