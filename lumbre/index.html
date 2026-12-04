@@ -86,6 +86,11 @@ p{margin:0}
 .versiculo cite{font-style:normal;font-weight:700;font-size:1rem;color:var(--llama);text-shadow:0 1px 8px rgba(4,7,28,.95)}
 .versiculo .fila{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .versiculo button{background:rgba(6,10,40,.55);border:1px solid rgba(255,255,255,.32);color:var(--sobre-noche);border-radius:999px;padding:8px 14px;font-weight:600;font-size:.88rem}
+.versiculo .vd-version select{appearance:none;-webkit-appearance:none;background:rgba(6,10,40,.55) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center/12px;border:1px solid rgba(255,255,255,.32);color:var(--sobre-noche);border-radius:999px;padding:6px 30px 6px 13px;font:inherit;font-size:.82rem;font-weight:600;margin-top:-6px}
+.versiculo .vd-version select:focus-visible{outline:2px solid var(--llama);outline-offset:2px}
+.versiculo .vd-atribucion{margin:-4px 0 0;font-size:.72rem;line-height:1.35;color:var(--sobre-noche);opacity:.85;max-width:32em;text-shadow:0 1px 6px rgba(4,7,28,.95)}
+.versiculo blockquote.cargando{opacity:.55;transition:opacity .2s}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .versiculo button.vd-suave{background:none;border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:600;padding-block:6px;text-shadow:0 1px 8px rgba(4,7,28,.95)}
 .versiculo button[aria-pressed="true"]{background:var(--sobre-noche);color:#132768}
 .semana{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
@@ -394,6 +399,8 @@ nav.pie{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
         <span class="etiqueta" id="vd-etiqueta">Versículo del día</span>
         <blockquote id="vd-texto"></blockquote>
         <cite id="vd-cita"></cite>
+        <label class="vd-version" id="vd-version-caja" hidden><span class="sr">Versión de la Biblia</span><select id="vd-version"></select></label>
+        <p class="vd-atribucion" id="vd-atribucion" hidden></p>
         <div class="fila">
           <button type="button" id="vd-guardar" aria-pressed="false">Guardar</button>
           <button type="button" id="vd-copiar">Copiar</button>
@@ -954,8 +961,34 @@ versionesPromesa.then(l => { versiones = l; const sel = $("version"); if(!sel ||
   sel.replaceChildren(el("option",{value:"",text:"Reina-Valera 1909 · sin conexión"}), ...l.map(v => el("option",{value:v.id,text:(v.sigla ? v.sigla+" · " : "")+v.titulo+(v.libros && v.libros.length && v.libros.length<66 ? " (parcial)" : "")})));
   if(!l.some(v => v.id===versionElegida)) versionElegida = "";
   sel.value = versionElegida; sel.hidden = false; $("version-rotulo").hidden = false;
-  sel.addEventListener("change", () => { versionElegida = sel.value; try{ localStorage.setItem(CLAVE_VERSION, versionElegida); }catch(_){} });
+  sel.addEventListener("change", () => elegirVersion(sel.value));
 });
+// Una sola versión elegida para toda la app: el lector y el versículo del día.
+function elegirVersion(id){ versionElegida = id; try{ localStorage.setItem(CLAVE_VERSION, id); }catch(_){}
+  if($("version").value!==id) $("version").value = id; if($("vd-version").value!==id) $("vd-version").value = id; pintarHoy(); }
+versionesPromesa.then(l => { const sel = $("vd-version"); if(!l.length) return;
+  sel.replaceChildren(el("option",{value:"",text:"RV1909"}), ...l.map(v => el("option",{value:v.id,text:v.sigla || v.titulo})));
+  sel.value = versionElegida; $("vd-version-caja").hidden = false; sel.addEventListener("change", () => elegirVersion(sel.value)); pintarHoy(); });
+// Texto de un versículo en otra versión: solo en memoria, se pide de nuevo en cada sesión (no se guarda en el teléfono).
+const textosVersion = new Map(), pidiendoVersion = new Set();
+function refUSFM(ref){ const m = /^(.+?) (\d+):(\d+)(?:-(\d+))?$/.exec(ref); if(!m) return null;
+  const li = LIBROS.findIndex(l => l[0]===(ALIAS[m[1]] || m[1])); if(li<0) return null;
+  return {li, id: USFM[li]+"."+m[2]+"."+m[3]+(m[4] ? "-"+m[4] : "")}; }
+function textoDePasaje(html){ const raiz = htmlSeguro(html);
+  raiz.querySelectorAll("[data-verse-footnote],.yv-n,.f,.x,.note,.yv-vlbl,.s,.s1,.s2,.ms,.ms1,.mr,.d,.sp,.r").forEach(n => n.remove());
+  raiz.querySelectorAll("div,p").forEach(n => n.append(" "));
+  return (raiz.textContent || "").replace(/\s+/g," ").replace(/^[»«“”"\s]+/,"").trim(); }
+// Devuelve {texto, atribucion, sigla} si el versículo del día ya está en la versión elegida; si no, lo pide y vuelve a pintar.
+function versiculoEnVersion(v){
+  const r = refUSFM(v[0]); if(!r) return null; const ver = versionPara(r.li); if(!ver) return null;
+  const clave = ver.id+"|"+r.id; if(textosVersion.has(clave)) return textosVersion.get(clave);
+  if(!pidiendoVersion.has(clave)){ pidiendoVersion.add(clave);
+    apiPromesa.then(api => fetch(api+"/v1/pasaje?biblia="+encodeURIComponent(ver.id)+"&ref="+r.id)).then(x => x.ok ? x.json() : null)
+      .then(d => { const t = d && d.html && d.atribucion ? textoDePasaje(d.html) : ""; textosVersion.set(clave, t ? {texto:t, atribucion:d.atribucion, sigla:ver.sigla || d.sigla || ""} : {fallo:true, sigla:ver.sigla || ""}); })
+      .catch(() => textosVersion.set(clave, {fallo:true, sigla:ver.sigla || ""}))
+      .finally(() => { pidiendoVersion.delete(clave); pintarHoy(); }); }
+  return {cargando:true}; }
+function textoVD(){ const x = versiculoEnVersion(VD); return x && x.texto ? x : {texto:VD[1], sigla:"RV1909", atribucion:"", aviso:x && x.fallo ? "No se pudo cargar "+(x.sigla || "esa versión")+"; se muestra la Reina-Valera 1909." : "", cargando:!!(x && x.cargando)}; }
 function versionPara(li){ const v = versionElegida && versiones.find(x => x.id===versionElegida); return v && (!v.libros || !v.libros.length || v.libros.includes(USFM[li])) ? v : null; }
 function htmlSeguro(html){ const d = new DOMParser().parseFromString("<div>"+html+"</div>", "text/html"), raiz = d.body.firstElementChild || d.body;
   raiz.querySelectorAll("script,style,iframe,object,embed,link,meta,img,svg,form,input,button,audio,video").forEach(n => n.remove());
@@ -1039,7 +1072,8 @@ function pintarHoy(){
   const ahora = new Date(), h = ahora.getHours();
   $("fecha").textContent = ahora.toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"});
   $("saludo").textContent = h<12 ? "Buenos días" : h<19 ? "Buenas tardes" : "Buenas noches";
-  $("vd-texto").textContent = VD[1]; $("vd-cita").textContent = VD[0];
+  const tv = textoVD(); $("vd-texto").textContent = tv.texto; $("vd-texto").classList.toggle("cargando", tv.cargando); $("vd-cita").textContent = VD[0];
+  const nota = tv.atribucion || tv.aviso; $("vd-atribucion").textContent = nota; $("vd-atribucion").hidden = !nota;
   $("vd-etiqueta").textContent = vdOtro ? "Otro versículo" : "Versículo del día"; $("vd-volver").hidden = !vdOtro;
   const guardado = estado.favoritos.some(f => f[0]===VD[0]);
   $("vd-guardar").setAttribute("aria-pressed", guardado); $("vd-guardar").textContent = guardado ? "Guardado" : "Guardar";
@@ -1068,8 +1102,8 @@ function pintarHoy(){
   ])));
   $("guardados-bloque").hidden = !estado.favoritos.length;
 }
-$("vd-guardar").addEventListener("click", () => { const i = estado.favoritos.findIndex(f => f[0]===VD[0]); if(i>=0) estado.favoritos.splice(i,1); else estado.favoritos.unshift([VD[0],VD[1]]); guardar(); pintarHoy(); pop($("vd-guardar")); });
-$("vd-copiar").addEventListener("click", async e => { const b = e.currentTarget; try{ await navigator.clipboard.writeText("«"+VD[1]+"» "+VD[0]+" (RV1909)"); b.textContent = "Copiado"; }catch(_){ b.textContent = "No se pudo copiar"; } setTimeout(() => b.textContent = "Copiar", 1600); });
+$("vd-guardar").addEventListener("click", () => { const i = estado.favoritos.findIndex(f => f[0]===VD[0]); if(i>=0) estado.favoritos.splice(i,1); else estado.favoritos.unshift([VD[0],textoVD().texto]); guardar(); pintarHoy(); pop($("vd-guardar")); });
+$("vd-copiar").addEventListener("click", async e => { const b = e.currentTarget; try{ await navigator.clipboard.writeText((t => "«"+t.texto+"» "+VD[0]+" ("+t.sigla+")"+(t.atribucion ? "\n"+t.atribucion : ""))(textoVD())); b.textContent = "Copiado"; }catch(_){ b.textContent = "No se pudo copiar"; } setTimeout(() => b.textContent = "Copiar", 1600); });
 $("vd-preguntar").addEventListener("click", () => { location.hash = "#chat"; enviarChat("Ayúdame a entender "+VD[0]+": su contexto y cómo aplicarlo hoy."); });
 $("completar").addEventListener("click", () => { if(!estado.dias.includes(HOY)){ estado.dias.push(HOY); estado.dias = estado.dias.slice(-400); guardar(); pintarHoy(); pop(document.querySelector("#semana .dia.hoy i")); pop($("racha")); if(!QUIETO){ const n = document.querySelector(".versiculo"); n.classList.add("destello"); setTimeout(() => n.classList.remove("destello"), 1400); } } });
 function partesReflexion(t){
