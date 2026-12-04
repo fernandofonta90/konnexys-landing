@@ -3,7 +3,7 @@
 "use strict";
 const http = require("http");
 
-const VERSION = "11";
+const VERSION = "12";
 const ARRANQUE = new Date();
 // Diagnóstico: últimos fallos (sin contenido de las conversaciones) para poder ver la causa sin entrar a los logs.
 const fallos = []; let consultasOk = 0, consultasMal = 0, ultimaPrueba = 0;
@@ -74,6 +74,11 @@ function leerJson(req, max){
 // ---- YouVersion Platform: versiones de la Biblia con licencia, solo en línea ----
 const CLAVE_YV = process.env.YOUVERSION_APP_KEY || "";
 const YV = "https://api.youversion.com/v1";
+// Versiones que ofrece Lumbre, en este orden (ids de YouVersion): NVI 2025, LBLA, NBLA, Palabra de Dios para ti, Versión Biblia Libre.
+// Se cambian con la variable LUMBRE_BIBLIAS sin tocar el código.
+const BIBLIAS_PERMITIDAS = (process.env.LUMBRE_BIBLIAS || "128,89,103,3365,3291").split(",").map(s => s.trim()).filter(Boolean);
+// Nombres a mostrar cuando la ficha de YouVersion trae una sigla poco clara o una errata.
+const NOMBRES_BIBLIA = {"3365": ["PDT", "Palabra de Dios para ti"]};
 let biblias = null, bibliasHora = 0; const usoYV = new Map();
 function permitirYV(ip){ const ahora = Date.now(), u = usoYV.get(ip) || []; const rec = u.filter(t => ahora - t < 600000); if(rec.length >= 120) return false; rec.push(ahora); usoYV.set(ip, rec); if(usoYV.size > 5000) usoYV.clear(); return true; }
 async function pedirYV(camino){
@@ -90,11 +95,13 @@ async function listarBiblias(){
     crudas.push(...(r.json.data || [])); ficha = r.json.next_page_token || ""; if(!ficha) break;
   }
   // La atribución es obligatoria: sale de la ficha de cada versión (copyright y, si falta, promotional_content). Sin atribución, la versión no se ofrece.
-  const lista = (await Promise.all(crudas.map(async b => {
+  const elegidas = crudas.filter(b => BIBLIAS_PERMITIDAS.includes(String(b.id))).sort((a, b) => BIBLIAS_PERMITIDAS.indexOf(String(a.id)) - BIBLIAS_PERMITIDAS.indexOf(String(b.id)));
+  const lista = (await Promise.all(elegidas.map(async b => {
     let d = b; try{ const r = await pedirYV("/bibles/" + b.id); if(r.estado === 200 && r.json) d = r.json; }catch(_){}
     const atribucion = sinEtiquetas(d.copyright) || sinEtiquetas(d.promotional_content);
     if(!atribucion) return null;
-    return {id: String(b.id), sigla: d.localized_abbreviation || d.abbreviation || "", titulo: d.localized_title || d.title || "", editorial: d.publisher_name || "", atribucion: atribucion.slice(0, 900), libros: d.books || b.books || [], enlace: d.youversion_deep_link || ""};
+    const nombre = NOMBRES_BIBLIA[String(b.id)] || [];
+    return {id: String(b.id), sigla: nombre[0] || d.localized_abbreviation || d.abbreviation || "", titulo: nombre[1] || d.localized_title || d.title || "", editorial: d.publisher_name || "", atribucion: atribucion.slice(0, 900), libros: d.books || b.books || [], enlace: d.youversion_deep_link || ""};
   }))).filter(Boolean);
   biblias = lista; bibliasHora = Date.now(); return lista;
 }
@@ -164,10 +171,10 @@ const servidor = http.createServer(async (req, res) => {
       if(ruta === "/v1/biblias") return json(200, {biblias: await listarBiblias()});
       const q = new URL(req.url, "http://x").searchParams, id = q.get("biblia") || "", ref = q.get("ref") || "";
       if(!/^\d{1,6}$/.test(id) || !/^[A-Z0-9]{3}\.\d{1,3}(\.\d{1,3}(-\d{1,3})?)?$/.test(ref)) return fin(400, "Referencia no válida");
-      const r = await pedirYV("/bibles/" + id + "/passages/" + ref + "?format=html");
-      if(r.estado !== 200 || !r.json){ anotar("youversion " + r.estado + " " + ref); return fin(r.estado === 404 ? 404 : 502, "No se pudo leer el pasaje"); }
       const v = (await listarBiblias()).find(x => x.id === id);
       if(!v) return fin(404, "Versión no disponible");
+      const r = await pedirYV("/bibles/" + id + "/passages/" + ref + "?format=html");
+      if(r.estado !== 200 || !r.json){ anotar("youversion " + r.estado + " " + ref); return fin(r.estado === 404 ? 404 : 502, "No se pudo leer el pasaje"); }
       return json(200, {html: String(r.json.content || ""), referencia: r.json.reference || "", sigla: v.sigla, titulo: v.titulo, atribucion: v.atribucion, enlace: v.enlace});
     }catch(e){ anotar("youversion: " + (e && e.message)); return fin(502, "No se pudo consultar YouVersion"); }
   }
